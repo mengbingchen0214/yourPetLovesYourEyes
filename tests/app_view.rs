@@ -64,6 +64,25 @@ fn shown_image(session: &TestSession<EyePet>) -> String {
 }
 
 #[test]
+fn the_pet_window_is_visible_from_the_start() {
+    // A derived `Default` for the view state would hide the pet window
+    // until something showed it -- and nothing does, because the Electron
+    // version creates the window already visible.
+    let dir = TempDir::new("visible");
+    let session = session(&dir);
+
+    assert!(session.model().view.pet_visible);
+}
+
+#[test]
+fn there_is_no_countdown_before_the_cycle_starts() {
+    let dir = TempDir::new("no-countdown");
+    let session = session(&dir);
+
+    assert_eq!(session.model().view.countdown_text, "--:--");
+}
+
+#[test]
 fn the_greeting_card_is_shown_on_launch() {
     let dir = TempDir::new("greeting");
     let session = session(&dir);

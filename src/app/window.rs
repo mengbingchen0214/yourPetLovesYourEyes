@@ -44,62 +44,67 @@ pub const PLACEMENT_HEIGHT: f32 = 200.0;
 
 /// The pet window: a small, frameless, always-on-top transparent window.
 ///
-/// READS: the model's saved position and visibility.
+/// READS: the model's visibility.
 /// WRITES: nothing.
 ///
 /// Ports the `BrowserWindow` options at `main.js:70-86`: `frame: false` and
 /// `transparent: true` become `decorations(false)` and `transparent(true)`;
 /// `alwaysOnTop: true` becomes `WindowLevel::AlwaysOnTop`; `resizable: false`
 /// becomes `resizable(false)`.
+///
+/// # The size is set with `width` and `height`, not `size`
+///
+/// The builder has both. The renderer reads the window's size out of the
+/// `width` and `height` properties and falls back to 800 by 600 when they
+/// are missing -- the `size` property is not read at all. So `size` would
+/// leave the pet in an 800 by 600 window.
+///
+/// # The position is not set here
+///
+/// The builder's `position` writes a two-number array, but the renderer
+/// understands a position only as the string `"centered"` or as an object
+/// with `x` and `y` in it. An array is ignored, and the window opens in the
+/// middle of the screen. The pet is put where it belongs with
+/// `Command::move_window` once the window has opened -- see
+/// [`crate::app::EyePet::on_window_opened`].
 pub fn pet_window(model: &EyePet) -> WindowBuilder {
-    let mut builder = window(PET_WINDOW_ID)
+    window(PET_WINDOW_ID)
         .title("护眼Pet - 眺眺蛙")
-        .size(PET_WIDTH, PET_HEIGHT)
+        .width(PET_WIDTH)
+        .height(PET_HEIGHT)
         .decorations(false)
         .transparent(true)
         .resizable(false)
         .level(WindowLevel::AlwaysOnTop)
-        .visible(model.view.pet_visible);
-
-    if let Some(position) = model.config.saved_position {
-        builder = builder.position(position.x as f32, position.y as f32);
-    }
-
-    builder
+        .visible(model.view.pet_visible)
 }
 
-/// The rest overlay: a full-screen grey scrim over the display the pet is on.
+/// The rest overlay: a full-screen grey scrim over the display.
 ///
-/// READS: the model's pet position, so the overlay lands on the same display.
+/// READS: nothing.
 /// WRITES: nothing.
 ///
-/// # Why one overlay and not one per display
+/// # Why one overlay, and why it covers the primary display
 ///
 /// The Electron version creates an overlay for every display
 /// (`web/lib/overlay-manager.js:21`), sized and positioned to that display's
 /// bounds. plushie has no way to enumerate displays: `Command::monitor_size`
 /// reports the size of the display containing ONE window, and
-/// `Command::system_info` carries no display geometry at all. The overlay is
-/// therefore full-screen and positioned where the pet is, so it covers the
-/// display the pet is on -- one display rather than all of them. That is a
-/// documented difference from the Electron version, not an oversight.
+/// `Command::system_info` carries no display geometry at all. A full-screen
+/// window therefore covers the display it opens on -- the primary one. On a
+/// machine with one display, which is the usual case, that is exactly the
+/// Electron behaviour. On a machine with several, the overlay covers the
+/// primary display rather than the one the pet is on. That is a documented
+/// difference, not an oversight.
 ///
 /// The scrim itself is the same grey the Electron overlay uses:
 /// `rgba(128, 128, 128, 0.55)` (`web/overlay.html:7-10`).
-pub fn overlay_window(model: &EyePet) -> WindowBuilder {
-    let mut builder = window(OVERLAY_WINDOW_ID)
+pub fn overlay_window() -> WindowBuilder {
+    window(OVERLAY_WINDOW_ID)
         .title("护眼休息")
         .transparent(true)
         .decorations(false)
         .resizable(false)
         .level(WindowLevel::AlwaysOnTop)
-        .fullscreen(true);
-
-    // Full-screen lands on the display the window is on, so put the overlay
-    // where the pet is.
-    if let Some(position) = model.config.saved_position {
-        builder = builder.position(position.x as f32, position.y as f32);
-    }
-
-    builder
+        .fullscreen(true)
 }

@@ -102,12 +102,16 @@ enum PendingMove {
 ///
 /// READS: nothing.
 /// WRITES: nothing -- this is state, not behaviour.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ViewState {
     /// Whether the rest overlay is showing.
     pub overlay_visible: bool,
 
     /// Whether the pet window is showing.
+    ///
+    /// On at the start: the pet is the whole point of the app, and the
+    /// Electron version shows the window as soon as it is created
+    /// (`main.js:70`). Only the menu bar's "隐藏宠物" item turns it off.
     pub pet_visible: bool,
 
     /// Whether a countdown is being displayed.
@@ -119,6 +123,24 @@ pub struct ViewState {
     /// countdown to show -- the same three cases the Electron tray menu
     /// distinguishes (`web/lib/tray-manager.js:30-42`).
     pub countdown_text: String,
+}
+
+/// The view state the app starts in.
+///
+/// READS: nothing.
+/// WRITES: nothing.
+///
+/// Hand-written rather than derived, because the pet window is visible from
+/// the start and a derived `Default` would hide it.
+impl Default for ViewState {
+    fn default() -> Self {
+        ViewState {
+            overlay_visible: false,
+            pet_visible: true,
+            countdown_visible: false,
+            countdown_text: PetState::Greeting.label().to_string(),
+        }
+    }
 }
 
 /// The application.
@@ -288,17 +310,16 @@ impl EyePet {
 
     /// A window has just appeared.
     ///
-    /// READS: nothing.
+    /// READS: the saved position.
     /// WRITES: the pet window's position.
     fn on_window_opened(&mut self, window_id: &str) -> Command {
         match window_id {
             window::PET_WINDOW_ID => {
-                // How big the display is decides where the pet goes, so ask.
-                // With no saved position the pet also needs a home of its own.
-                if self.config.saved_position.is_none() {
-                    self.pending_move = Some(PendingMove::Home);
-                }
-                Command::monitor_size(window::PET_WINDOW_ID, MONITOR_TAG)
+                // Put the pet where it belongs: where the user left it, or
+                // somewhere random if they have never moved it. This has to
+                // wait for the window to exist, because the builder's
+                // `position` property is not one the renderer reads.
+                self.move_pet_home()
             }
             window::OVERLAY_WINDOW_ID => {
                 // The overlay covers the whole screen, so it must not swallow
@@ -512,7 +533,7 @@ impl plushie::App for EyePet {
 
         if model.view.overlay_visible {
             windows.push(
-                window::overlay_window(model)
+                window::overlay_window()
                     .child(overlay_view::overlay_view(model))
                     .into(),
             );
