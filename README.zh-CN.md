@@ -1,187 +1,135 @@
 # 护眼Pet 🐾
 
-> 一只住在你桌面上的小宠物，每 20 分钟提醒你望远护眼。
+> 桌宠，每 20 分钟提醒你眺望远处 20 秒。
+
+用 Rust + [plushie](https://plushie-ui.dev) 重写，替代原来的 Electron 版。plushie 是基于 iced 的原生 GUI 框架：**不嵌入 Chromium**，整个应用就是一个二进制。
 
 ---
 
-## 功能
+## 编译与运行
 
-- **护眼提醒**：遵循 20-20-20 法则——每 20 分钟触发一次，全屏遮罩提示你望向 20 英尺（约6米）外 20 秒
-- **桌面常驻**：无边框透明窗口，始终置顶，可随意拖动位置
-- **宠物动画**：睡觉时轻微浮动，休息提醒时点头动画
-- **个性化**：自定义宠物图片（睡觉/休息两张）、顶栏图标、App 图标、问候语
-- **系统托盘**：实时倒计时显示，暂停/继续、显示/隐藏宠物
-- **多显示器**：休息遮罩覆盖所有连接的显示器
-
----
-
-## 安装
-
-### macOS（下载后）
-
-如果 macOS 提示「护眼Pet 已损坏，无法打开」：
-
-1. **方案 A - 快速绕过**：
-   - 右键点击 **护眼Pet.app** → **打开**
-   - 点击对话框中的「打开」按钮
-   - macOS 会记住这个选择，以后可以直接打开
-
-2. **方案 B - 终端命令**：
-   ```bash
-   sudo spctl --master-disable
-   ```
-   （这会临时关闭 Gatekeeper，打开 app 后用 `--master-enable` 重新开启）
-
-3. **方案 C - 解压 ZIP**（推荐）：
-   - 下载 **ZIP** 文件而不是 DMG
-   - 解压后直接运行护眼Pet
-   - 可能仍需要右键 → 打开的临时绕过方法
-
-### 开发模式运行
+需要 Rust 1.95+（edition 2024）与 macOS。
 
 ```bash
-pnpm install
-pnpm dev
+cargo run                 # 开发运行
+cargo test                # 跑测试（不需要显示器）
+cargo build --release     # 产物在 target/release/eyepet
 ```
 
-### 构建与发布
+第一次编译会拉取 plushie 及其渲染器依赖，比较久。
 
-本项目使用 **GitHub Actions** 进行自动化多平台构建。CI/CD 流水线会自动为 macOS、Windows 和 Linux 构建安装包。
-
-#### 手动构建（推荐用于测试）
-
-1. 访问 [GitHub Actions](https://github.com/mengbingchen0214/yourPetLovesYourEyes/actions/workflows/release.yml)
-2. 点击 **"Run workflow"** → **"Run workflow"**
-3. 等待构建完成（通常需要 10-15 分钟）
-4. 从工作流运行记录中下载构建产物
-
-#### 自动发布
-
-推送新的版本标签以触发自动发布构建：
-
-```bash
-npm version patch  # 或 minor/major
-git push --tags
-```
-
-这将创建一个新的 GitHub Release，包含所有平台的安装包：
-- **macOS**: DMG 和 ZIP (ARM64 + x64)
-- **Windows**: NSIS 安装包和便携版 EXE (x64)
-- **Linux**: AppImage、DEB 和 RPM (x64)
-
-#### 构建要求
-
-- Node.js 22+
-- pnpm 9+
-- 平台特定构建在 GitHub 托管的运行器上执行：
-  - macOS 构建: `macos-latest`
-  - Windows 构建: `windows-latest`
-  - Linux 构建: `ubuntu-latest`
-
----
-
-## 使用说明
+运行后应用**没有 Dock 图标**，只在菜单栏右侧留一个图标：
 
 | 操作 | 效果 |
-|---|---|
-| 点击「开始护眼」 | 启动 20 分钟倒计时 |
-| 拖动宠物 | 移动到任意位置 |
-| `Cmd+Shift+E` | 显示 / 隐藏宠物窗口 |
-| 右键托盘图标 | 暂停、个性化设置、支持开发者、退出 |
+| --- | --- |
+| 左键点菜单栏图标 | 显示宠物 |
+| 右键点菜单栏图标 | 打开菜单 |
+| 在宠物上按住拖动 | 移动宠物（位置会被记住） |
+| 点宠物上的「开始护眼」 | 进入 20 分钟工作阶段 |
 
-### 个性化（右键托盘 → 个性化）
-
-- **更换20分钟宠物照**：主人工作状态显示的图片
-- **更换20秒宠物照**：主人休息提醒时显示的图片
-- **更换顶部图标**：菜单栏图标
-- **更换App图标**：Dock 图标
-- **修改问候语**：首次启动的欢迎语
+菜单里还有：暂停/继续、休息浮层开关、倒计时、更换宠物照与图标、修改问候语、赞赏、退出。
 
 ---
 
-## 支持开发者
-
-如果您喜欢这个应用，可以通过支付宝扫码支持开发者继续维护和更新：
-
-- 右键托盘图标 → **☕ 支持开发者**
-- 建议金额：¥2.88
-- 无需注册或激活码，扫码即可支持
-
-感谢您的支持！❤️
-
----
-
-## 文件结构
+## 项目结构
 
 ```
-eye-pet/
-├── main.js              # Electron 主进程（托盘、计时器、窗口管理）
-├── package.json         # 依赖项与构建配置
-├── pnpm-workspace.yaml  # 工作区配置
-├── web/                 # Electron 渲染层界面与资源
-│   ├── index.html           # 桌面宠物界面
-│   ├── preload.js           # 渲染进程 IPC 桥接
-│   ├── overlay.html         # 休息提醒全屏遮罩
-│   ├── input-dialog.html    # 问候语输入弹窗
-│   ├── upgrade-dialog.html  # 升级提示弹窗
-│   ├── dialog-preload.js    # 弹窗 IPC 桥接
-│   ├── assets/              # 宠物图片资源
-│   │   ├── angel.png            # 默认宠物图片
-│   │   ├── angel-wakeup.png     # 休息提醒图片
-│   │   └── donation-qrcode.jpeg # 支付宝收款码
-│   └── lib/                 # 核心逻辑模块
-│       ├── state-machine.js
-│       ├── tray-manager.js
-│       ├── overlay-manager.js
-│       ├── happiness.js
-│       ├── license.js
-│       ├── payment.js
-│       ├── config.js
-│       └── constants.js
-├── backend/             # 图片处理后端（可选，独立服务）
-│   ├── server.py        # FastAPI：去背景 + Q版化处理
-│   └── requirements.txt
-├── src/                # Rust 源码（plushie 应用 + 领域层）
-├── test/                # 单元测试套件
-│   ├── state-machine.test.js
-│   ├── happiness.test.js
-│   └── license.test.js
-├── build/               # 图标资源和打包配置
-└── scripts/
-    └── package.sh       # 打包脚本
+src/
+  main.rs              入口：建托盘图标，然后交给 plushie
+  domain/              纯逻辑，不碰 GUI
+    cycle.rs           20 分钟 / 20 秒的状态机与效果
+    config.rs          设置的读写
+    clock.rs           可注入的时钟（测试用固定时钟）
+  app/                 把 domain 的效果变成窗口与命令
+    mod.rs             模型、事件处理、视图
+    pet_view.rs        宠物窗口的内容
+    overlay_view.rs    休息浮层
+    dialog.rs          问候语框、赞赏框
+    drag.rs            拖动宠物
+    window.rs          窗口的创建
+    paths.rs           资源与设置文件的路径
+  tray/                macOS 菜单栏项（不走窗口系统）
+backend/               旧的 Python 后端，保留未用
 ```
 
 ---
 
-## 后端图片处理（可选）
+## plushie 移植中遇到的技术难点
 
-`backend/` 提供独立的 Python 服务，支持宠物照片去背景和 Q 版风格处理：
+记录在这里，因为这些都不是「读文档就能解决」的。
 
-```bash
-cd backend
-pip install -r requirements.txt
-python server.py
-# 启动后访问 http://localhost:8765
-```
+### 1. 菜单栏图标：plushie 和 iced 都没有系统托盘 API
 
-接口：
-- `POST /process-qversion`：去背景 + Q 版化，返回 base64 PNG
-- `POST /remove-background`：仅去背景
+用 `tray` crate（`NSStatusItem`）自己实现。`NSStatusItem` 属于主线程，所以应用必须以 **direct 模式**运行 plushie（渲染器与 app 同进程同线程），托盘图标才能在窗口系统启动前建好。
+
+### 2. 托盘菜单位置：三套坐标系
+
+菜单要落在鼠标点击处，中间却隔着三层坐标系：
+
+- **AppKit** 把 `at:` 当作菜单**左上角**，屏幕坐标，原点在左下；
+- **`tray-menu`** 会把收到的 y 翻一次：`CGDisplayPixelsHigh - y`；
+- **`NSEvent`** 报告鼠标时原点在**左下**。
+
+而 `tray` crate 给的点击位置是**物理像素**（Retina 上 ×2），`tray-menu` 翻的却是**逻辑高度**，两者对不上——菜单会跑到屏幕外。
+
+解决办法：不用 `tray` 的位置，自己用 `NSEvent::mouseLocation()` 量，并**转成左上角原点**再交给 `tray-menu`，让它那一次翻转正好还原成 AppKit 要的。翻转用与 `tray-menu` 完全相同的 `CGDisplayPixelsHigh`，两边就对齐了。
+
+因为菜单截不了图（没有录屏权限），这套结论是用一个 Swift 探针直接调 AppKit、再用 `CGWindowListCopyWindowInfo` 量菜单窗口位置**实测**出来的：请求 (923.4, 314.5) → 菜单左边缘落在 923、顶边缘落在 319。
+
+### 3. 拖动宠物：`Command::drag_window` 在 macOS 上不可能生效
+
+原生拖动是 `NSWindow.performWindowDragWithEvent(currentEvent)`，而 `currentEvent` 只在鼠标事件**分发中**才非空。iced 会把**所有窗口动作延后**到引发它的事件结束之后才执行（`iced_winit` 源码注释：*"Defer all window actions to avoid compositor race conditions"*），那时 `currentEvent` 已是 `nil`，winit 的 `drag_window` 直接返回 `Err(Ignored)`，**屏幕上没有任何提示**。
+
+于是手写拖动，和 Electron 版一样（`web/index.html:340-355`）：按下时记住光标相对窗口左上角的偏移，之后窗口跟着光标走。
+
+**跟随用 16ms 的定时器，而不是指针自己的移动事件**：指针移动事件一旦光标离开窗口就停止到达，而触摸板快速滑动时，光标会在手指停下之前就滑出 200×260 的窗口。拖动结束也不靠 release 事件（那时可能已经收不到），而是**问系统左键是否还按着**。
+
+### 4. 窗口尺寸与位置属性名和直觉不一样
+
+- 渲染器读的是 `width` / `height` 两个属性，**不读 `size`**。只设 `size` 的话，宠物会留在一个 800×600 的窗口里。
+- `position` 属性要么写字符串 `"centered"`，要么写 `{x, y}` 对象；**数组会被忽略**，窗口就会开在屏幕中央。宠物因此是在窗口 `Opened` 之后用 `Command::move_window` 摆到位的。
+
+### 5. 窗口之间没有父子关系
+
+Electron 版的对话框用 `parent: win` 建在宠物之上。plushie 没有这个概念，只有 `Normal` / `AlwaysOnTop` / `AlwaysOnBottom` 三档。
+
+于是：**对话框打开时，宠物降到 `Normal` 层级**，对话框保持在 `AlwaysOnTop`。否则宠物（置顶、200×260、又在屏幕正中）会把对话框整个盖住——赞赏框里的二维码就是这样看不见的。
+
+### 6. 对话框的开关 = 在不在视图列表里
+
+渲染器会关掉所有不在视图列表里的窗口。所以「打开对话框」就是把它放进列表，「关闭」就是拿出来，没有单独的显示/隐藏状态需要同步。
+
+### 7. 文本框是受控组件
+
+`text_input` 的编辑器缓冲区在每次重建 widget 时都由 `value` 属性重新播种。所以模型必须持有草稿文本，每次按键事件都要写回模型，否则下一次渲染会把旧文本放回去。
 
 ---
 
-## 技术栈
+## 与 Electron 版的行为差异（如实说明）
 
-| 层 | 技术 |
-|---|---|
-| 桌面端 | Electron 41 + HTML/CSS/JS |
-| 图片处理后端 | Python + FastAPI + rembg + Pillow |
-| 落地页 | 纯 HTML，部署于 Netlify |
+| | 说明 |
+| --- | --- |
+| 菜单栏 vs Dock | 只有菜单栏图标，没有 Dock 图标。 |
+| `Cmd+Shift+E` 全局快捷键 | **没有移植**，plushie 目前没有全局热键的 API。 |
+| 休息浮层 | 只覆盖**主显示器**。plushie 无法枚举显示器（`monitor_size` 只报一个窗口所在屏幕的尺寸）。单屏机器上与原版一致。 |
+| 宠物初始位置 | 原版用显示器的 *work area*（不含 Dock 和菜单栏），这里用整块显示器，宠物会略低一点。 |
+| 浮层期间 | 浮层只挡住主显示器，多屏时其它屏不受影响。 |
 
 ---
 
-## 系统要求
+## 待评审的临时决策
 
-- macOS 12+、Windows 10+ 或 Linux（Ubuntu 18.04+）
-- 护眼提醒功能无需联网
-- 所有功能完全免费，欢迎自愿捐赠支持开发
+> **`tray::TrayIcon` 在 macOS 上其实不是 `Send`。**
+> `tray` crate 的文档说自己是线程安全的，但它的 macOS 实现持有 `MainThreadMarker`，因此既不是 `Send` 也不是 `Sync`。
+>
+> **当前的临时做法**：把托盘图标放进 `thread_local!` 的 `RefCell<Option<Tray>>`，并提供 `install` / `take` / `put` / `with` 四个函数。类型系统因此能说清楚「只有主线程能碰它」，而不是只写在注释里。
+>
+> **为什么可以接受**：这个应用的一切本来就在主线程上——这正是选择 plushie direct 模式的原因（托盘图标必须在窗口系统启动前、在主线程建好）。打开菜单时会把图标 `take()` 出来、关掉后再 `put()` 回去，因为菜单是模态的、它自己会跑一个事件循环。
+>
+> **待评审的点**：这个做法把「只有主线程」这一事实写进了类型，而不是靠约定。如果将来要支持多线程（例如把文件对话框放到后台），需要重新评估。
+
+---
+
+## 许可
+
+见仓库中的 LICENSE 文件。

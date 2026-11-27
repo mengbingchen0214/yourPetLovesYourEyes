@@ -2,186 +2,134 @@
 
 > A desktop pet that reminds you to rest your eyes every 20 minutes.
 
----
-
-## Features
-
-- **Eye Care Reminder**: Follows the 20-20-20 rule — triggers every 20 minutes with full-screen overlay prompting you to look 20 feet away for 20 seconds
-- **Desktop Resident**: Borderless transparent window, always on top, freely draggable
-- **Pet Animation**: Gentle floating animation while sleeping, nodding during rest reminders
-- **Customizable**: Custom pet images (sleeping/rest states), tray icon, app icon, greeting text
-- **System Tray**: Real-time countdown display, pause/resume, show/hide pet
-- **Multi-Monitor**: Rest overlay covers all connected displays
+Rewritten in Rust with [plushie](https://plushie-ui.dev), replacing the old Electron version. plushie is a native GUI framework built on iced: **no embedded Chromium**, the whole app is one binary.
 
 ---
 
-## Installation
+## Build and run
 
-### macOS (After Download)
-
-If macOS says "EyePet is damaged and cannot be run":
-
-1. **Option A - Quick Bypass**:
-   - Right-click **EyePet.app** → **Open**
-   - Click **"Open"** button in the dialog
-   - macOS will remember this choice for future launches
-
-2. **Option B - Terminal Command**:
-   ```bash
-   sudo spctl --master-disable
-   ```
-   (This disables Gatekeeper temporarily - re-enable with `--master-enable` after opening the app)
-
-3. **Option C - Extract ZIP** (Recommended):
-   - Download the **ZIP** file instead of DMG
-   - Extract it and run EyePet directly
-   - Same right-click → Open workaround may still be needed
-
-### Development Mode
+Needs Rust 1.95+ (edition 2024) and macOS.
 
 ```bash
-pnpm install
-pnpm dev
+cargo run                 # run it
+cargo test                # run the tests (no display needed)
+cargo build --release     # the binary lands in target/release/eyepet
 ```
 
-### Building & Releasing
+The first build pulls in plushie and its renderer, which takes a while.
 
-This project uses **GitHub Actions** for automated multi-platform builds. The CI/CD pipeline automatically builds installers for macOS, Windows, and Linux.
+The app has **no Dock icon** — it leaves one item in the menu bar:
 
-#### Manual Build (Recommended for Testing)
+| Action | Result |
+| --- | --- |
+| Left-click the menu bar item | Show the pet |
+| Right-click the menu bar item | Open the menu |
+| Press and drag the pet | Move it (the position is remembered) |
+| Click "开始护眼" on the pet | Start the 20-minute work phase |
 
-1. Go to [GitHub Actions](https://github.com/mengbingchen0214/yourPetLovesYourEyes/actions/workflows/release.yml)
-2. Click **"Run workflow"** → **"Run workflow"**
-3. Wait for the build to complete (typically 10-15 minutes)
-4. Download the artifacts from the workflow run
-
-#### Automated Release
-
-Push a new version tag to trigger automatic release builds:
-
-```bash
-npm version patch  # or minor/major
-git push --tags
-```
-
-This creates a new GitHub Release with installers for all platforms:
-- **macOS**: DMG and ZIP (ARM64 + x64)
-- **Windows**: NSIS installer and portable EXE (x64)
-- **Linux**: AppImage, DEB, and RPM (x64)
-
-#### Build Requirements
-
-- Node.js 22+
-- pnpm 9+
-- Platform-specific builds run on GitHub-hosted runners:
-  - macOS builds: `macos-latest`
-  - Windows builds: `windows-latest`
-  - Linux builds: `ubuntu-latest`
+The menu also has: pause/resume, the rest overlay, the countdown, replacing the pet pictures and the icons, editing the greeting, the donation window, and quit.
 
 ---
 
-## Usage
-
-| Action | Effect |
-|---|---|
-| Click "Start Eye Protection" | Start 20-minute countdown |
-| Drag pet | Move anywhere on screen |
-| `Cmd+Shift+E` | Show / hide pet window |
-| Right-click tray icon | Pause, customize settings, support developer, quit |
-
-### Personalization (Right-click Tray → Personalize)
-
-- **Change 20-min Pet Photo**: Image displayed during work state
-- **Change 20-sec Pet Photo**: Image displayed during rest reminder
-- **Change Tray Icon**: Menu bar icon
-- **Change App Icon**: Dock icon
-- **Modify Greeting Text**: Welcome message on first launch
-
----
-
-## Support Developer
-
-If you enjoy this app, you can support the developer via Alipay:
-
-- Right-click tray icon → **☕ Support Developer**
-- Suggested amount: ¥2.88
-- No registration or activation code needed, scan to support
-
-Thank you for your support! ❤️
-
----
-
-## File Structure
+## Layout
 
 ```
-eye-pet/
-├── main.js              # Electron main process (tray, timer, window management)
-├── package.json         # Dependencies and build configuration
-├── pnpm-workspace.yaml  # Workspace configuration
-├── web/                 # Electron renderer UI and assets
-│   ├── index.html           # Desktop pet UI
-│   ├── preload.js           # Renderer IPC bridge
-│   ├── overlay.html         # Full-screen rest reminder overlay
-│   ├── input-dialog.html    # Greeting text input dialog
-│   ├── upgrade-dialog.html  # App upgrade dialog
-│   ├── dialog-preload.js    # Dialog IPC bridge
-│   ├── assets/              # Pet image assets
-│   │   ├── angel.png            # Default pet image
-│   │   ├── angel-wakeup.png     # Rest reminder image
-│   │   └── donation-qrcode.jpeg # Alipay QR code
-│   └── lib/                 # Core logic modules
-│       ├── state-machine.js
-│       ├── tray-manager.js
-│       ├── overlay-manager.js
-│       ├── happiness.js
-│       ├── license.js
-│       ├── payment.js
-│       ├── config.js
-│       └── constants.js
-├── backend/             # Image processing backend (optional, standalone service)
-│   ├── server.py        # FastAPI: background removal + Q-version processing
-│   └── requirements.txt
-├── src/                # Rust source (plushie app + domain layer)
-├── test/                # Unit test suite
-│   ├── state-machine.test.js
-│   ├── happiness.test.js
-│   └── license.test.js
-├── build/               # Icon resources and build config
-└── scripts/
-    └── package.sh       # Build script
+src/
+  main.rs              entry point: make the menu bar item, then hand over to plushie
+  domain/              pure logic, no GUI
+    cycle.rs           the 20-minute / 20-second state machine and its effects
+    config.rs          reading and writing the settings
+    clock.rs           an injectable clock (tests use a fixed one)
+  app/                 turns the domain's effects into windows and commands
+    mod.rs             the model, the event handling, the view
+    pet_view.rs        the pet window's contents
+    overlay_view.rs    the rest overlay
+    dialog.rs          the greeting dialog and the donation dialog
+    drag.rs            dragging the pet
+    window.rs          making the windows
+    paths.rs           where the assets and the settings live
+  tray/                the macOS menu bar item (outside the window system)
+backend/               the old Python backend, kept but unused
 ```
 
 ---
 
-## Backend Image Processing (Optional)
+## The hard parts of using plushie
 
-`backend/` provides a standalone Python service for pet photo background removal and Q-version style processing:
+Written down because none of these can be solved by reading the documentation.
 
-```bash
-cd backend
-pip install -r requirements.txt
-python server.py
-# Visit http://localhost:8765 after starting
-```
+### 1. There is no system tray in plushie or iced
 
-Endpoints:
-- `POST /process-qversion`: Background removal + Q-version, returns base64 PNG
-- `POST /remove-background`: Background removal only
+The menu bar item is built with the `tray` crate (`NSStatusItem`). An `NSStatusItem` belongs to the main thread, so the app has to run plushie in **direct mode** (the renderer in the same process, on the same thread) — otherwise the item cannot be made before the window system starts.
+
+### 2. The menu's position: three coordinate systems
+
+The menu has to open where the cursor is, and three coordinate systems sit in the way:
+
+- **AppKit** treats `at:` as the menu's **top-left corner**, in screen coordinates with the origin at the bottom left;
+- **`tray-menu`** flips the y it is given: `CGDisplayPixelsHigh - y`;
+- **`NSEvent`** reports the mouse with the origin at the **bottom left**.
+
+The `tray` crate reports the click in **physical pixels** (×2 on Retina) while `tray-menu` flips with the **logical** height, so the two do not cancel out — the menu ends up off the side of the screen.
+
+The fix is to measure the position here with `NSEvent::mouseLocation()`, convert it to a **top-left origin**, and hand that to `tray-menu`, so its single flip produces exactly what AppKit wants. The flip uses the very same `CGDisplayPixelsHigh` that `tray-menu` uses, so the two agree.
+
+The menu cannot be screenshotted without screen-recording permission, so this was **measured**: a Swift probe calls AppKit directly and `CGWindowListCopyWindowInfo` measures the menu window. Asking for (923.4, 314.5) puts the menu's left edge at 923 and its top edge at 319.
+
+### 3. Dragging the pet: `Command::drag_window` cannot work on macOS
+
+The native drag is `NSWindow.performWindowDragWithEvent(currentEvent)`, and `currentEvent` is only set while a mouse event is being dispatched. iced runs **every window action after** the event that caused it has finished (`iced_winit`'s own comment: *"Defer all window actions to avoid compositor race conditions"*). By then `currentEvent` is `nil`, winit's `drag_window` returns `Err(Ignored)`, and **nothing on screen says it happened**.
+
+So the drag is done by hand, the way the Electron version does it (`web/index.html:340-355`): when the button goes down, remember how far the cursor is from the window's corner, and let the window follow the cursor afterwards.
+
+**The follow-up runs on a 16ms tick, not on the pointer's own move events**: those stop arriving once the cursor leaves the window, and a quick swipe on a trackpad leaves the window long before the finger stops. The end of the drag is noticed by asking whether the button is still down, which works even when the cursor is far away.
+
+### 4. The window's size and position properties are not what they look like
+
+- The renderer reads `width` and `height`; it does **not** read `size`. Setting only `size` leaves the pet in an 800×600 window.
+- `position` takes either the string `"centered"` or an object with `x` and `y`; an **array is ignored** and the window opens in the middle of the screen. The pet is therefore put where it belongs with `Command::move_window`, after the window has opened.
+
+### 5. Windows have no parent-and-child relationship
+
+The Electron version builds its dialogs with `parent: win`, so they float above the pet. plushie has no such thing — only `Normal`, `AlwaysOnTop` and `AlwaysOnBottom`.
+
+So: **while a dialog is open the pet drops to the ordinary level**, and the dialog stays at `AlwaysOnTop`. Otherwise the pet — always on top, 200 by 260, and in the middle of the screen — covers the dialog completely. That is exactly how the donation dialog's QR code ended up invisible.
+
+### 6. A dialog is open when it is in the view list
+
+The renderer closes every window that is not in the view list. So "open the dialog" means putting it in the list and "close it" means taking it out; there is no separate visible/hidden state to keep in step.
+
+### 7. The text field is a controlled component
+
+The editor buffer of a `text_input` is re-seeded from the `value` property every time the widget is rebuilt. The model therefore has to own the draft text and write it back on every keystroke, or the next frame puts the old text back.
 
 ---
 
-## Tech Stack
+## Honest differences from the Electron version
 
-| Layer | Technology |
-|---|---|
-| Desktop | Electron 41 + HTML/CSS/JS |
-| Image Processing Backend | Python + FastAPI + rembg + Pillow |
-| Landing Page | Pure HTML, deployed on Netlify |
+| | |
+| --- | --- |
+| Menu bar, not Dock | There is a menu bar item, but no Dock icon. |
+| `Cmd+Shift+E` | **Not ported.** plushie has no global hotkey API yet. |
+| The rest overlay | Covers the **primary display only**. plushie cannot enumerate displays (`monitor_size` reports the size of the one display a window is on). On a single-display machine this matches the original. |
+| The pet's first position | The original measured the display's *work area* (without the Dock and the menu bar); here the whole display is used, so the pet lands a little lower. |
+| While resting | The overlay covers the primary display only; other displays are not covered. |
 
 ---
 
-## System Requirements
+## A temporary decision awaiting review
 
-- macOS 12+, Windows 10+, or Linux (Ubuntu 18.04+)
-- Eye care reminder works offline
-- All features completely free, voluntary donations welcome to support development
+> **`tray::TrayIcon` is not actually `Send` on macOS.**
+> The `tray` crate's documentation says it is thread safe, but its macOS implementation holds a `MainThreadMarker`, so it is neither `Send` nor `Sync`.
+>
+> **What it does now**: the menu bar item is kept in a `thread_local!` `RefCell<Option<Tray>>`, with `install` / `take` / `put` / `with` to reach it. The type system then says "only the main thread may touch this" rather than leaving it in a comment.
+>
+> **Why that is acceptable**: everything this app does is already on the main thread — that is exactly why plushie's direct mode was chosen (the menu bar item has to be made on the main thread, before the window system starts). The item is `take()`n out while the menu is open and `put()` back afterwards, because the menu is modal and runs an event loop of its own.
+>
+> **What needs reviewing**: this puts "main thread only" into the types rather than into a convention. If the app ever grows a background thread — moving the file dialog off the main thread, say — this has to be looked at again.
+
+---
+
+## Licence
+
+See the LICENSE file in the repository.
