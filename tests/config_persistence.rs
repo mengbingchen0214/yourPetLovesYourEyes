@@ -6,27 +6,9 @@
 
 use eyepet::domain::config::{UserConfig, load, save};
 
-/// A directory that removes itself when the test ends.
-struct TempDir(std::path::PathBuf);
+mod common;
 
-impl TempDir {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("eyepet-config-test-{name}"));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("can create the temp directory");
-        TempDir(path)
-    }
-
-    fn file(&self, name: &str) -> std::path::PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use common::TempDir;
 
 #[test]
 fn a_missing_file_yields_the_defaults() {
@@ -118,9 +100,31 @@ fn a_saved_position_survives_a_save_and_load() {
 #[test]
 fn saving_to_an_unwritable_path_reports_the_failure() {
     let dir = TempDir::new("unwritable");
-    let path = dir.file("no-such-directory").join("config.json");
+
+    // The parent of the settings file is a regular file, so nothing can be
+    // written below it. A missing directory would not do: `save` creates the
+    // directory, because on a fresh machine the settings directory does not
+    // exist yet.
+    let blocker = dir.file("not-a-directory");
+    std::fs::write(&blocker, "I am a file, not a directory").expect("can write the file");
+    let path = blocker.join("config.json");
 
     let result = save(&path, &UserConfig::default());
 
     assert!(result.is_err());
+}
+
+#[test]
+fn saving_creates_the_settings_directory_when_it_is_missing() {
+    let dir = TempDir::new("creates-directory");
+    let path = dir.file("fresh").join("nested").join("config.json");
+
+    let result = save(&path, &UserConfig::default());
+
+    assert!(
+        result.is_ok(),
+        "saving should create the directory: {result:?}"
+    );
+    assert!(path.exists(), "the settings file should be on disk");
+    assert!(load(&path).overlay_enabled);
 }

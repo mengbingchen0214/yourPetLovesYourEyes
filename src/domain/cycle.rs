@@ -232,8 +232,10 @@ impl Cycle {
     /// WRITES: the state, the deadline, the cycle count.
     ///
     /// Ports `startResting()` in `web/lib/state-machine.js:113-138`. This is
-    /// the only transition that increments the cycle count.
+    /// the only transition that increments the cycle count -- the JavaScript
+    /// increments it here too, at `:120`.
     pub fn start_resting(&mut self, now_millis: i64) -> Vec<CycleEffect> {
+        self.cycle_count += 1;
         self.start_resting_for(now_millis, REST_DURATION_MILLIS)
     }
 
@@ -262,15 +264,19 @@ impl Cycle {
     /// Begin the rest phase for a given duration.
     ///
     /// READS: nothing.
-    /// WRITES: the state, the deadline, the cycle count.
+    /// WRITES: the state, the deadline.
     ///
     /// Ports `startRestingFor()` in `web/lib/state-machine.js:210-236`. The
     /// duration is clamped to at least `MINIMUM_PHASE_MILLIS`.
+    ///
+    /// This does NOT count a cycle. The JavaScript counts a cycle in
+    /// `startResting` and not here (`:120` against `:210`), and this
+    /// function is only reached by resuming a paused rest phase -- a pause
+    /// is not a new cycle.
     pub fn start_resting_for(&mut self, now_millis: i64, duration_millis: i64) -> Vec<CycleEffect> {
         self.state = PetState::Resting;
         self.deadline_millis = Some(now_millis + duration_millis.max(MINIMUM_PHASE_MILLIS));
         self.paused = None;
-        self.cycle_count += 1;
         vec![
             CycleEffect::StartCountdownDisplay,
             CycleEffect::ShowOverlay,

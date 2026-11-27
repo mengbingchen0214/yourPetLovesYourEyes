@@ -82,6 +82,32 @@ fn starting_resting_shows_the_overlay_and_moves_the_pet_to_the_centre() {
 }
 
 #[test]
+fn starting_a_rest_for_a_given_duration_does_not_count_the_cycle() {
+    // The JavaScript counts a cycle in `startResting` -- the automatic
+    // work-to-rest transition -- and NOT in `startRestingFor`
+    // (`web/lib/state-machine.js:120` against `:210`). The `_for` variant
+    // is only reached by resuming a paused rest phase, and a pause must
+    // not count as a whole new cycle.
+    let mut cycle = new_cycle();
+    cycle.start_sleeping(NOW);
+    cycle.start_resting_for(NOW, REST);
+
+    assert_eq!(cycle.count(), 0);
+}
+
+#[test]
+fn resuming_a_paused_rest_phase_does_not_count_another_cycle() {
+    let mut cycle = new_cycle();
+    cycle.start_sleeping(NOW);
+    cycle.start_resting(NOW);
+    cycle.pause(NOW + 5_000);
+    cycle.resume(NOW + 5_000);
+
+    assert_eq!(cycle.state(), PetState::Resting);
+    assert_eq!(cycle.count(), 1);
+}
+
+#[test]
 fn the_greeting_does_not_reset_the_cycle_count() {
     let mut cycle = new_cycle();
     cycle.start_sleeping(NOW);

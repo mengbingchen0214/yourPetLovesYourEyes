@@ -69,7 +69,7 @@ pub struct UserConfig {
 /// WRITES: nothing.
 ///
 /// The JavaScript default is on -- `ctx.overlayEnabled` starts as `true`
-/// (`main.js:22`).
+/// (`main.js:25`).
 fn default_overlay_enabled() -> bool {
     true
 }
@@ -116,13 +116,25 @@ pub fn load(path: &std::path::Path) -> UserConfig {
 /// Write the settings to a file.
 ///
 /// READS: the settings.
-/// WRITES: the file at the given path.
+/// WRITES: the file at the given path, and the directory it lives in.
 ///
 /// Returns the error message if the write failed, so the caller can log it
 /// the way the JavaScript logs it (`web/lib/config.js:19-26`).
+///
+/// The directory is created if it is missing. The JavaScript does not need
+/// this -- Electron creates its `userData` directory before the app starts
+/// -- but on a fresh machine the settings directory does not exist yet, and
+/// without this the app could never remember where the user put the pet.
 pub fn save(path: &std::path::Path, config: &UserConfig) -> Result<(), String> {
     let contents = serde_json::to_string_pretty(config)
         .map_err(|error| format!("[EyePet] Failed to serialise config: {error}"))?;
+
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("[EyePet] Failed to create the config directory: {error}"))?;
+    }
 
     std::fs::write(path, contents)
         .map_err(|error| format!("[EyePet] Failed to save config: {error}"))

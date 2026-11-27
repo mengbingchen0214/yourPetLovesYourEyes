@@ -1,26 +1,527 @@
-//! The plushie app layer: windows and the binding of the domain to them.
+//! The plushie view layer: the pet window, the rest overlay, and the wiring
+//! that puts the domain's cycle in front of the user.
 //!
-//! Implements `.planning/phases/05-plushie-rust/05-01-PLAN.md`.
+//! Implements `.planning/phases/05-plushie-rust/05-03-PLAN.md`.
 //!
-//! The Electron version renders through HTML in a `BrowserWindow`. plushie
-//! has no webview -- iced draws the UI -- so the pet and the overlay are
-//! rebuilt as plushie widgets. `web/index.html` and `web/overlay.html` are
-//! the visual reference; the widget tree is a new implementation.
+//! # What is different from the Electron version
+//!
+//! **The pet is a widget tree, not a web page.** The Electron version renders
+//! `web/index.html` in a transparent `BrowserWindow`. plushie has no webview,
+//! so the pet is an iced widget tree (`app::pet_view`) and the rest overlay
+//! is another one (`app::overlay_view`).
+//!
+//! **One overlay, not one per display.** The Electron version creates an
+//! overlay window for every display (`web/lib/overlay-manager.js:16-49`).
+//! plushie exposes no way to enumerate displays -- `Command::monitor_size`
+//! reports the size of the display containing ONE window, and `system_info`
+//! carries no display geometry at all -- so the overlay covers the display
+//! the pet is on. That is a documented difference, not an oversight.
+//!
+//! **One tick, not four timers.** The Electron version arms a `setTimeout`
+//! per phase and runs a `setInterval` for the tray countdown
+//! (`web/lib/state-machine.js:89-93`, `:133-137`). Here one
+//! `Subscription::every` ticks once a second; the domain owns the deadline
+//! and says when the phase is over, and the model keeps the formatted
+//! countdown text that the tray will read in Phase 4.
+//!
+//! **The position is written on a throttle.** The Electron version writes
+//! the pet's position to disk when the drag ends (`main.js:298-305`).
+//! plushie reports a window move event for every step of a drag, and there
+//! is no "drag ended" event, so the position is written at most every
+//! [`SAVE_THROTTLE_MILLIS`] -- the last write of a drag lands within a
+//! quarter second of the pet coming to rest.
 
-use crate::domain::{Cycle, UserConfig};
+mod effects;
+mod jitter;
+mod overlay_view;
+mod paths;
+mod pet_view;
+mod window;
 
-/// What the app is showing right now.
+pub use paths::{asset_path, config_path};
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use plushie::event::{EffectEvent, EffectResult, WindowEvent, WindowEventType};
+use plushie::prelude::*;
+use serde_json::Value;
+
+use crate::domain::clock::{Clock, SystemClock};
+use crate::domain::config;
+use crate::domain::config::{UserConfig, WindowPosition};
+use crate::domain::countdown;
+use crate::domain::cycle::Cycle;
+use crate::domain::state::PetState;
+
+/// The id of the greeting card's start button.
+pub const GREETING_START_ID: &str = "greeting_start";
+
+/// The id of the greeting card's text.
+pub const GREETING_TEXT_ID: &str = "greeting_text";
+
+/// The id of the pointer area that wraps the pet sprite.
+pub const PET_SPRITE_ID: &str = "pet_sprite";
+
+/// The custom event family the sprite's press reports.
+pub const PET_DRAG_FAMILY: &str = "eyepet:drag_pet";
+
+/// The custom event family that asks for a delayed settings write.
+pub const SAVE_POSITION_FAMILY: &str = "eyepet:save_position";
+
+/// The tag of the once-a-second tick.
+pub const TICK_TAG: &str = "tick";
+
+/// The tag of the display-size query.
+pub const MONITOR_TAG: &str = "monitor";
+
+/// The shortest gap between two writes of the settings file, in milliseconds.
+pub const SAVE_THROTTLE_MILLIS: i64 = 250;
+
+/// The size of the display the pet is on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonitorSize {
+    /// The display's width, in logical pixels.
+    pub width: f32,
+
+    /// The display's height, in logical pixels.
+    pub height: f32,
+}
+
+/// Where the pet is being asked to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PendingMove {
+    /// To where the user last dragged it, or to a random spot.
+    Home,
+
+    /// To the middle of the display.
+    Centre,
+}
+
+/// What the windows are currently showing.
 ///
-/// READS: the domain cycle, the user's settings.
-/// WRITES: the windows and the menu bar item.
+/// READS: nothing.
+/// WRITES: nothing -- this is state, not behaviour.
+#[derive(Debug, Clone, Default)]
+pub struct ViewState {
+    /// Whether the rest overlay is showing.
+    pub overlay_visible: bool,
+
+    /// Whether the pet window is showing.
+    pub pet_visible: bool,
+
+    /// Whether a countdown is being displayed.
+    pub countdown_visible: bool,
+
+    /// The countdown, formatted `mm:ss`.
+    ///
+    /// `已暂停` while the cycle is paused, `--:--` when there is no
+    /// countdown to show -- the same three cases the Electron tray menu
+    /// distinguishes (`web/lib/tray-manager.js:30-42`).
+    pub countdown_text: String,
+}
+
+/// The application.
 ///
-/// The phase the pet is in is NOT stored here: `Cycle::state()` is its one
-/// home. Caching it would create a second source of truth that could
-/// disagree with the first.
-pub struct App {
-    /// The pet's work/rest cycle.
+/// READS: the settings file, the system clock, the display size.
+/// WRITES: the settings file.
+pub struct EyePet {
+    /// The domain cycle: which phase the pet is in, and when it ends.
     pub cycle: Cycle,
 
     /// The user's settings.
     pub config: UserConfig,
+
+    /// What the windows are currently showing.
+    pub view: ViewState,
+
+    /// Where the time comes from.
+    ///
+    /// Public so a test can put a [`FixedClock`] in its place; the app
+    /// itself only ever reads it.
+    pub clock: Box<dyn Clock + Send>,
+
+    /// Where the settings file lives.
+    ///
+    /// Public so a test can point it at a scratch directory instead of the
+    /// user's real settings.
+    pub settings_path: PathBuf,
+
+    /// The size of the display the pet is on, once the renderer has said.
+    monitor: Option<MonitorSize>,
+
+    /// A move that is waiting for the display size to arrive.
+    pending_move: Option<PendingMove>,
+
+    /// When the settings were last written to disk.
+    last_save_millis: i64,
+
+    /// Whether a delayed settings write is already scheduled.
+    save_scheduled: bool,
+
+    /// The random source for the pet's first-run position.
+    jitter: jitter::Jitter,
+}
+
+impl EyePet {
+    /// The app, with everything it needs.
+    ///
+    /// READS: nothing.
+    /// WRITES: nothing.
+    pub fn new(
+        cycle: Cycle,
+        config: UserConfig,
+        clock: Box<dyn Clock + Send>,
+        settings_path: PathBuf,
+    ) -> Self {
+        EyePet {
+            cycle,
+            config,
+            view: ViewState::default(),
+            clock,
+            settings_path,
+            monitor: None,
+            pending_move: None,
+            last_save_millis: 0,
+            save_scheduled: false,
+            jitter: jitter::Jitter::from_clock(),
+        }
+    }
+
+    /// The current time, in milliseconds since the epoch.
+    ///
+    /// READS: the clock.
+    /// WRITES: nothing.
+    pub fn now_millis(&self) -> i64 {
+        self.clock.now_millis()
+    }
+
+    /// Begin the work phase -- what the greeting card's button does.
+    ///
+    /// READS: the clock.
+    /// WRITES: the cycle, the view state, the pet window's position.
+    pub fn start_cycle(&mut self) -> Command {
+        let now = self.now_millis();
+        let effects = self.cycle.start_sleeping(now);
+        self.refresh_countdown(now);
+        effects::apply(self, &effects)
+    }
+
+    /// Pause the cycle if it is running, or resume it if it is paused.
+    ///
+    /// READS: the clock.
+    /// WRITES: the cycle, the view state, the pet window's position.
+    ///
+    /// This is what the menu bar's "暂停/继续" item does
+    /// (`web/lib/tray-manager.js:160-166`).
+    pub fn toggle_pause(&mut self) -> Command {
+        let now = self.now_millis();
+        let effects = match self.cycle.state() {
+            PetState::Paused => self.cycle.resume(now),
+            _ => self.cycle.pause(now),
+        };
+        self.refresh_countdown(now);
+        effects::apply(self, &effects)
+    }
+
+    /// Advance the cycle by one tick.
+    ///
+    /// READS: the clock.
+    /// WRITES: the cycle, the view state, the pet window's position.
+    ///
+    /// The tick does not decide when a phase ends -- the cycle does, by
+    /// comparing the deadline with the time. This only asks.
+    pub fn tick(&mut self) -> Command {
+        let now = self.now_millis();
+        let effects = self.cycle.tick(now);
+        self.refresh_countdown(now);
+        effects::apply(self, &effects)
+    }
+
+    /// Handle a window lifecycle event.
+    ///
+    /// READS: the window's new position.
+    /// WRITES: the settings, and the settings file.
+    pub fn on_window_event(&mut self, event: &WindowEvent) -> Command {
+        match event.event_type {
+            WindowEventType::Opened => self.on_window_opened(&event.window_id),
+            WindowEventType::Moved => self.on_window_moved(event),
+            _ => Command::none(),
+        }
+    }
+
+    /// Handle the result of a query the app issued.
+    ///
+    /// READS: the answer to the display-size query.
+    /// WRITES: the pet window's position.
+    pub fn on_effect_event(&mut self, event: &EffectEvent) -> Command {
+        let payload = match &event.result {
+            EffectResult::Orphaned(value) | EffectResult::Other(value) => value,
+            _ => return Command::none(),
+        };
+
+        let Some(payload) = payload.as_object() else {
+            return Command::none();
+        };
+
+        if payload.get("op").and_then(Value::as_str) != Some("monitor_size") {
+            return Command::none();
+        }
+
+        let (Some(width), Some(height)) = (
+            payload.get("width").and_then(Value::as_f64),
+            payload.get("height").and_then(Value::as_f64),
+        ) else {
+            return Command::none();
+        };
+
+        self.monitor = Some(MonitorSize {
+            width: width as f32,
+            height: height as f32,
+        });
+
+        match self.pending_move.take() {
+            Some(move_to) => self.request_move(move_to),
+            None => Command::none(),
+        }
+    }
+
+    /// A window has just appeared.
+    ///
+    /// READS: nothing.
+    /// WRITES: the pet window's position.
+    fn on_window_opened(&mut self, window_id: &str) -> Command {
+        match window_id {
+            window::PET_WINDOW_ID => {
+                // How big the display is decides where the pet goes, so ask.
+                // With no saved position the pet also needs a home of its own.
+                if self.config.saved_position.is_none() {
+                    self.pending_move = Some(PendingMove::Home);
+                }
+                Command::monitor_size(window::PET_WINDOW_ID, MONITOR_TAG)
+            }
+            window::OVERLAY_WINDOW_ID => {
+                // The overlay covers the whole screen, so it must not swallow
+                // the clicks meant for the desktop behind it. The Electron
+                // overlay does the same with `setIgnoreMouseEvents`
+                // (`web/lib/overlay-manager.js:43`).
+                Command::enable_mouse_passthrough(window::OVERLAY_WINDOW_ID)
+            }
+            _ => Command::none(),
+        }
+    }
+
+    /// The pet window has moved.
+    ///
+    /// READS: the window's new position.
+    /// WRITES: the settings, and the settings file.
+    fn on_window_moved(&mut self, event: &WindowEvent) -> Command {
+        if event.window_id != window::PET_WINDOW_ID {
+            return Command::none();
+        }
+
+        let (Some(x), Some(y)) = (event.x, event.y) else {
+            return Command::none();
+        };
+
+        self.config.saved_position = Some(WindowPosition {
+            x: x as f64,
+            y: y as f64,
+        });
+
+        let now = self.now_millis();
+        if now - self.last_save_millis >= SAVE_THROTTLE_MILLIS {
+            self.last_save_millis = now;
+            self.write_settings();
+            return Command::none();
+        }
+
+        if self.save_scheduled {
+            return Command::none();
+        }
+
+        self.save_scheduled = true;
+        Command::send_after(
+            Duration::from_millis(SAVE_THROTTLE_MILLIS as u64),
+            save_position_event(),
+        )
+    }
+
+    /// Write the settings to disk.
+    ///
+    /// READS: the settings file's directory.
+    /// WRITES: the settings file.
+    fn write_settings(&mut self) {
+        let path = self.settings_path.clone();
+        if let Err(error) = config::save(&path, &self.config) {
+            eprintln!("[EyePet] could not save the settings: {error}");
+        }
+    }
+
+    /// Write the settings now, because a delayed write came due.
+    ///
+    /// READS: nothing.
+    /// WRITES: the settings file.
+    fn save_settings(&mut self) -> Command {
+        self.save_scheduled = false;
+        self.last_save_millis = self.now_millis();
+        self.write_settings();
+        Command::none()
+    }
+
+    /// Refresh the countdown text.
+    ///
+    /// READS: the cycle's deadline.
+    /// WRITES: the view state.
+    fn refresh_countdown(&mut self, now: i64) {
+        self.view.countdown_text = match self.cycle.remaining_millis(now) {
+            Some(remaining) => countdown::format_remaining(remaining),
+            None => self.cycle.state().label().to_string(),
+        };
+    }
+
+    /// Put the pet where it belongs: where the user left it, or somewhere
+    /// random if they have never moved it.
+    ///
+    /// READS: the saved position.
+    /// WRITES: the pet window's position.
+    fn move_pet_home(&mut self) -> Command {
+        if let Some(position) = self.config.saved_position {
+            return Command::move_window(
+                window::PET_WINDOW_ID,
+                position.x as f32,
+                position.y as f32,
+            );
+        }
+
+        self.request_move(PendingMove::Home)
+    }
+
+    /// Put the pet in the middle of the display.
+    ///
+    /// READS: nothing.
+    /// WRITES: the pet window's position.
+    fn move_pet_to_centre(&mut self) -> Command {
+        self.request_move(PendingMove::Centre)
+    }
+
+    /// Arrange a move that needs to know how big the display is.
+    ///
+    /// READS: the display size, if it is known.
+    /// WRITES: the pet window's position, or a pending move.
+    fn request_move(&mut self, move_to: PendingMove) -> Command {
+        let Some(monitor) = self.monitor else {
+            self.pending_move = Some(move_to);
+            return Command::monitor_size(window::PET_WINDOW_ID, MONITOR_TAG);
+        };
+
+        self.pending_move = None;
+        let (x, y) = self.destination(move_to, monitor);
+        Command::move_window(window::PET_WINDOW_ID, x, y)
+    }
+
+    /// Where the pet should go, given the size of the display.
+    ///
+    /// READS: the random source.
+    /// WRITES: the random source.
+    ///
+    /// The centre is the Electron formula (`web/lib/state-machine.js:38-51`):
+    /// the middle of the work area, with the pet taken to be 200 by 200. The
+    /// random spot is the Electron formula too
+    /// (`web/lib/state-machine.js:27-36`): a hundred pixels in from the
+    /// edge, anywhere in between.
+    ///
+    /// One difference the port cannot avoid: the JavaScript measures the
+    /// display's *work area* (`display.workAreaSize`), which leaves out the
+    /// dock and the menu bar. plushie reports the whole monitor, so on a
+    /// Mac with a dock the pet may land a little lower than it used to.
+    fn destination(&mut self, move_to: PendingMove, monitor: MonitorSize) -> (f32, f32) {
+        const MARGIN: f32 = 100.0;
+
+        match move_to {
+            PendingMove::Home => {
+                let span_x = (monitor.width - window::PLACEMENT_WIDTH - MARGIN * 2.0).max(0.0);
+                let span_y = (monitor.height - window::PLACEMENT_HEIGHT - MARGIN * 2.0).max(0.0);
+                (
+                    MARGIN + self.jitter.below(span_x as u64) as f32,
+                    MARGIN + self.jitter.below(span_y as u64) as f32,
+                )
+            }
+            PendingMove::Centre => (
+                (monitor.width - window::PLACEMENT_WIDTH) / 2.0,
+                (monitor.height - window::PLACEMENT_HEIGHT) / 2.0,
+            ),
+        }
+    }
+}
+
+/// The event that asks for a delayed settings write.
+///
+/// READS: nothing.
+/// WRITES: nothing.
+///
+/// A custom event rather than a command, because the app's only way to
+/// learn that time has passed is to be told.
+fn save_position_event() -> Event {
+    Event::Widget(plushie::event::WidgetEvent {
+        event_type: EventType::Custom(SAVE_POSITION_FAMILY.to_string()),
+        scoped_id: ScopedId::new("eyepet", Vec::new(), None),
+        value: Value::Null,
+    })
+}
+
+impl plushie::App for EyePet {
+    type Model = EyePet;
+
+    fn init() -> (Self, Command) {
+        let settings_path = paths::config_path();
+        let config = config::load(&settings_path);
+        let pet = EyePet::new(
+            Cycle::new(),
+            config,
+            Box::new(SystemClock::new()),
+            settings_path,
+        );
+        (pet, Command::none())
+    }
+
+    fn update(model: &mut Self, event: Event) -> Command {
+        match &event {
+            Event::Window(window) => model.on_window_event(window),
+            Event::Effect(effect) => model.on_effect_event(effect),
+            _ => match event.widget_match() {
+                Some(Click(id)) if id == GREETING_START_ID => model.start_cycle(),
+                Some(Custom { family, .. }) if family == PET_DRAG_FAMILY => {
+                    Command::drag_window(window::PET_WINDOW_ID)
+                }
+                Some(Custom { family, .. }) if family == SAVE_POSITION_FAMILY => {
+                    model.save_settings()
+                }
+                Some(Timer(tag)) if tag == TICK_TAG => model.tick(),
+                _ => Command::none(),
+            },
+        }
+    }
+
+    fn view(model: &Self, _widgets: &mut WidgetRegistrar) -> ViewList {
+        let mut windows = vec![
+            window::pet_window(model)
+                .child(pet_view::pet_view(model))
+                .into(),
+        ];
+
+        if model.view.overlay_visible {
+            windows.push(
+                window::overlay_window(model)
+                    .child(overlay_view::overlay_view(model))
+                    .into(),
+            );
+        }
+
+        windows.into()
+    }
+
+    fn subscribe(_model: &Self) -> Vec<Subscription> {
+        vec![Subscription::every(Duration::from_secs(1), TICK_TAG)]
+    }
 }
