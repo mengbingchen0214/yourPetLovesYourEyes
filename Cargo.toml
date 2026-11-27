@@ -22,6 +22,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
     "NSEvent",
 ] }
+# Used for the height of the screen, so that the menu's position can be
+# measured in the same units the tray-menu crate uses. It is the same
+# crate, and the same function, that the tray crate uses.
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGDirectDisplay",
+] }
 # Decodes the PNG assets into RGBA for the window icon and the pet images.
 image = "0.25"
 

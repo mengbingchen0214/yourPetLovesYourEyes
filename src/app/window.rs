@@ -67,7 +67,26 @@ pub const PLACEMENT_HEIGHT: f32 = 200.0;
 /// middle of the screen. The pet is put where it belongs with
 /// `Command::move_window` once the window has opened -- see
 /// [`crate::app::EyePet::on_window_opened`].
+///
+/// # The pet steps aside when a dialog is open
+///
+/// The pet stays on top of everything, so that it is never buried under
+/// another app's window. A dialog has to be above the pet, though, or it
+/// would open behind it -- the pet is only 200 by 260, and it sits right
+/// in the middle of the screen once the work phase starts.
+///
+/// plushie has no parent-and-child relationship between windows, so the
+/// Electron version's trick cannot be copied: there, the dialog is made
+/// with `parent: win` (`main.js:214`), and a child window floats above
+/// its parent. Here the pet drops to the ordinary level while a dialog
+/// is open, and comes back up when the dialog goes.
 pub fn pet_window(model: &EyePet) -> WindowBuilder {
+    let level = if model.dialog.is_some() {
+        WindowLevel::Normal
+    } else {
+        WindowLevel::AlwaysOnTop
+    };
+
     window(PET_WINDOW_ID)
         .title("护眼Pet - 眺眺蛙")
         .width(PET_WIDTH)
@@ -75,7 +94,7 @@ pub fn pet_window(model: &EyePet) -> WindowBuilder {
         .decorations(false)
         .transparent(true)
         .resizable(false)
-        .level(WindowLevel::AlwaysOnTop)
+        .level(level)
         .visible(model.view.pet_visible)
 }
 

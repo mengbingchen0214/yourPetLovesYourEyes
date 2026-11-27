@@ -14,7 +14,9 @@
 use plushie::prelude::*;
 
 use crate::app::paths::asset_path;
-use crate::app::{EyePet, GREETING_START_ID, GREETING_TEXT_ID, PET_DRAG_FAMILY, PET_SPRITE_ID};
+use crate::app::{
+    EyePet, GREETING_START_ID, GREETING_TEXT_ID, PET_DRAG_FAMILY, PET_SPRITE_ID, greeting_text,
+};
 use crate::domain::cycle::PausedPhase;
 use crate::domain::state::PetState;
 
@@ -33,20 +35,27 @@ const DEFAULT_SLEEP_IMAGE: &str = "angel.png";
 /// The picture shown while the pet rests.
 const DEFAULT_REST_IMAGE: &str = "angel-wakeup.png";
 
-/// The greeting the pet says when the user has not written one.
-pub const DEFAULT_GREETING: &str = "我是安球，阿弥陀佛。";
-
 /// The pet window's contents, for whichever phase the pet is in.
 ///
 /// READS: the model's cycle state and settings.
 /// WRITES: nothing.
+///
+/// The whole window is wrapped in a pointer area, so that the pet can be
+/// picked up anywhere on it. The Electron version does the same with
+/// `#pet-container`, the outermost element of the page
+/// (`web/index.html:208,340`).
 pub fn pet_view(model: &EyePet) -> View {
-    match model.cycle.state() {
-        PetState::Greeting => greeting_card(model),
-        PetState::Sleeping => sprite(model, sleep_float()),
-        PetState::Resting => sprite(model, rest_nod()),
-        PetState::Paused => paused(model),
-    }
+    pointer_area(PET_SPRITE_ID)
+        .on_press(PET_DRAG_FAMILY)
+        .cursor(CursorStyle::Grab)
+        .a11y(&drag_handle_a11y())
+        .child(match model.cycle.state() {
+            PetState::Greeting => greeting_card(model),
+            PetState::Sleeping => sprite(model, sleep_float()),
+            PetState::Resting => sprite(model, rest_nod()),
+            PetState::Paused => paused(model),
+        })
+        .into()
 }
 
 /// The greeting card: the pet's picture, what it says, and a start button.
@@ -58,11 +67,7 @@ pub fn pet_view(model: &EyePet) -> View {
 /// lavender panel with the pet's picture, the greeting in a white bubble,
 /// and a pink button.
 fn greeting_card(model: &EyePet) -> View {
-    let greeting = model
-        .config
-        .greeting_text
-        .as_deref()
-        .unwrap_or(DEFAULT_GREETING);
+    let greeting = greeting_text(&model.config);
 
     container()
         .id("greeting_card")
@@ -106,30 +111,19 @@ fn greeting_card(model: &EyePet) -> View {
 ///
 /// READS: the model's settings.
 /// WRITES: nothing.
-///
-/// The sprite is wrapped in a `pointer_area` so a press can start the native
-/// window drag -- the Electron version does the same thing with a
-/// `mousedown` handler that calls `startDragging`
-/// (`web/index.html:340-349`).
 fn sprite(model: &EyePet, animation: Animatable<f32>) -> View {
-    pointer_area(PET_SPRITE_ID)
-        .on_press(PET_DRAG_FAMILY)
-        .cursor(CursorStyle::Grab)
-        .a11y(&drag_handle_a11y())
+    floating()
+        .id(SPRITE_FLOAT_ID)
+        .translate_y(animation)
+        .width(Fill)
+        .height(Fill)
         .child(
-            floating()
-                .id(SPRITE_FLOAT_ID)
-                .translate_y(animation)
+            image(&current_image(model))
+                .id("pet_image")
                 .width(Fill)
                 .height(Fill)
-                .child(
-                    image(&current_image(model))
-                        .id("pet_image")
-                        .width(Fill)
-                        .height(Fill)
-                        .content_fit(ContentFit::Contain)
-                        .alt("护眼宠物"),
-                ),
+                .content_fit(ContentFit::Contain)
+                .alt("护眼宠物"),
         )
         .into()
 }
@@ -163,18 +157,12 @@ fn paused(model: &EyePet) -> View {
         .width(Fill)
         .height(Fill)
         .child(
-            pointer_area(PET_SPRITE_ID)
-                .on_press(PET_DRAG_FAMILY)
-                .cursor(CursorStyle::Grab)
-                .a11y(&drag_handle_a11y())
-                .child(
-                    image(&image_path)
-                        .id("pet_image")
-                        .width(Fill)
-                        .height(Fill)
-                        .content_fit(ContentFit::Contain)
-                        .alt("护眼宠物"),
-                ),
+            image(&image_path)
+                .id("pet_image")
+                .width(Fill)
+                .height(Fill)
+                .content_fit(ContentFit::Contain)
+                .alt("护眼宠物"),
         )
         .child(
             container()

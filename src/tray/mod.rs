@@ -29,6 +29,7 @@ use std::path::Path;
 
 use image::imageops::FilterType;
 use objc2_app_kit::NSEvent;
+use objc2_core_graphics::{CGDisplayPixelsHigh, CGMainDisplayID};
 use tray::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::tray::menu::MenuState;
@@ -268,17 +269,40 @@ pub fn drain_events() -> Vec<TrayEvent> {
 
 /// Where the menu should open.
 ///
-/// READS: the mouse position.
+/// READS: the mouse position, and the height of the screen.
 /// WRITES: nothing.
 ///
-/// The `tray` crate reports a click in physical pixels with the screen
-/// flipped, and `tray-menu` flips it back with a constant that is in logical
-/// points. On a Retina display the two do not cancel out -- the menu would
-/// open off the side of the screen -- so the position is measured here, in
-/// the logical points that `popUpMenuPositioningItem` wants.
+/// # The three coordinate systems this has to get right
+///
+/// The menu's position passes through three systems before it reaches
+/// the screen, and each one has to be undone by the one before it:
+///
+/// 1. **AppKit** puts the menu's top-left corner at the point it is
+///    given, in the screen's own coordinates -- the origin is at the
+///    bottom left. Measured: asking for `(923.4, 314.5)` put the menu's
+///    left edge at 923 and its top edge at 319.
+/// 2. **`tray-menu`** flips the y it is given with
+///    `CGDisplayPixelsHigh(CGMainDisplayID()) - y`, turning a top-left
+///    origin into a bottom-left one.
+/// 3. **`NSEvent`** reports the mouse with its origin at the bottom left.
+///
+/// So the value handed to `tray-menu` has to be the mouse in **top-left
+/// origin, logical points** -- one flip turns it into what AppKit wants.
+///
+/// # Why the tray crate's own position cannot be used
+///
+/// The `tray` crate reports the click in **physical** pixels
+/// (`to_physical(scale_factor)`), while `tray-menu` flips with the
+/// screen's **logical** height. On a Retina screen the two do not
+/// cancel out: the x comes out twice as large as it should be, and the
+/// menu opens off the side of the screen. The position is measured here
+/// instead, with the same `CGDisplayPixelsHigh` that `tray-menu` uses,
+/// so the two flips line up exactly.
 fn popup_position() -> tray::dpi::PhysicalPosition<f64> {
     let mouse = NSEvent::mouseLocation();
-    tray::dpi::PhysicalPosition::new(mouse.x, mouse.y)
+    let screen_height = CGDisplayPixelsHigh(CGMainDisplayID()) as f64;
+
+    tray::dpi::PhysicalPosition::new(mouse.x, screen_height - mouse.y)
 }
 
 /// An icon, cropped to a square and shrunk to the menu bar's size.
