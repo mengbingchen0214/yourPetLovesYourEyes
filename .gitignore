@@ -12,6 +12,5 @@ __pycache__/
 userData/
 .env
 
-# Rust / Tauri
-src-tauri/target/
-Cargo.lock
+# Rust
+/target/

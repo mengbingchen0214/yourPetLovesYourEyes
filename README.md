@@ -141,7 +141,7 @@ eye-pet/
 ├── backend/             # Image processing backend (optional, standalone service)
 │   ├── server.py        # FastAPI: background removal + Q-version processing
 │   └── requirements.txt
-├── src-tauri/           # Tauri framework integration (Rust)
+├── src/                # Rust source (plushie app + domain layer)
 ├── test/                # Unit test suite
 │   ├── state-machine.test.js
 │   ├── happiness.test.js

@@ -141,7 +141,7 @@ eye-pet/
 ├── backend/             # 图片处理后端（可选，独立服务）
 │   ├── server.py        # FastAPI：去背景 + Q版化处理
 │   └── requirements.txt
-├── src-tauri/           # Tauri 框架集成（Rust）
+├── src/                # Rust 源码（plushie 应用 + 领域层）
 ├── test/                # 单元测试套件
 │   ├── state-machine.test.js
 │   ├── happiness.test.js
