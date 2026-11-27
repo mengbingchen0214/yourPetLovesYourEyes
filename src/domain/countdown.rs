@@ -16,5 +16,11 @@
 /// (`web/lib/tray-manager.js:24`), and the same rounding appears in the
 /// menu bar title.
 pub fn format_remaining(millis: i64) -> String {
-    todo!()
+    let clamped = millis.max(0);
+    // `div_ceil` is still unstable, so round up by hand: a remainder of
+    // anything but zero means one more whole second is still to come.
+    let total_seconds = clamped / 1_000 + i64::from(clamped % 1_000 != 0);
+    let minutes = total_seconds / 60;
+    let seconds = total_seconds % 60;
+    format!("{minutes:02}:{seconds:02}")
 }

@@ -32,7 +32,7 @@ pub struct WindowPosition {
 ///
 /// The JavaScript keeps `savedPosition` outside `userConfig` but writes it
 /// into the same JSON file (`main.js:303`), so it is one struct here.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserConfig {
     /// Path to the image shown during the work phase.
     #[serde(default)]
@@ -71,7 +71,31 @@ pub struct UserConfig {
 /// The JavaScript default is on -- `ctx.overlayEnabled` starts as `true`
 /// (`main.js:22`).
 fn default_overlay_enabled() -> bool {
-    todo!()
+    true
+}
+
+/// The settings as they are when the user has changed nothing.
+///
+/// READS: nothing.
+/// WRITES: nothing.
+///
+/// Hand-written rather than derived, so that it agrees with what `load`
+/// produces for a missing field. A derived `Default` would give
+/// `overlay_enabled` the value `false`, while serde's default gives `true`
+/// -- the same setting with two different defaults depending on how the
+/// config was obtained.
+impl Default for UserConfig {
+    fn default() -> Self {
+        UserConfig {
+            sleep_image: None,
+            rest_image: None,
+            tray_icon: None,
+            app_icon: None,
+            greeting_text: None,
+            saved_position: None,
+            overlay_enabled: default_overlay_enabled(),
+        }
+    }
 }
 
 /// Read the settings from a file.
@@ -82,7 +106,11 @@ fn default_overlay_enabled() -> bool {
 /// A missing or malformed file yields the defaults, as the JavaScript's
 /// `try`/`catch` around `JSON.parse` does (`web/lib/config.js:11-17`).
 pub fn load(path: &std::path::Path) -> UserConfig {
-    todo!()
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return UserConfig::default();
+    };
+
+    serde_json::from_str(&contents).unwrap_or_default()
 }
 
 /// Write the settings to a file.
@@ -93,5 +121,9 @@ pub fn load(path: &std::path::Path) -> UserConfig {
 /// Returns the error message if the write failed, so the caller can log it
 /// the way the JavaScript logs it (`web/lib/config.js:19-26`).
 pub fn save(path: &std::path::Path, config: &UserConfig) -> Result<(), String> {
-    todo!()
+    let contents = serde_json::to_string_pretty(config)
+        .map_err(|error| format!("[EyePet] Failed to serialise config: {error}"))?;
+
+    std::fs::write(path, contents)
+        .map_err(|error| format!("[EyePet] Failed to save config: {error}"))
 }

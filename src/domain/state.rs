@@ -34,18 +34,23 @@ impl PetState {
     /// (`web/lib/tray-manager.js:36-41` and `web/lib/state-machine.js:151-158`);
     /// this is the one named predicate both of those places mean.
     pub fn is_counting_down(&self) -> bool {
-        todo!()
+        matches!(self, PetState::Sleeping | PetState::Resting)
     }
 
-    /// The human-readable state name, as shown in the menu bar.
+    /// The text shown in place of a countdown number.
     ///
     /// READS: the state itself.
     /// WRITES: nothing.
     ///
-    /// The Electron menu shows `已暂停` for the paused state and a countdown
-    /// otherwise; this returns the paused label and leaves the countdown to
+    /// The Electron menu shows a number while a countdown runs, and words
+    /// otherwise: `倒计时: 已暂停` when paused, `倒计时: --:--` in any other
+    /// case with no number to show (`web/lib/tray-manager.js:30-42`). This
+    /// returns those words; the number comes from
     /// `domain::countdown::format_remaining`.
     pub fn label(&self) -> &'static str {
-        todo!()
+        match self {
+            PetState::Paused => "已暂停",
+            _ => "--:--",
+        }
     }
 }

@@ -41,7 +41,12 @@ impl SystemClock {
 
 impl Clock for SystemClock {
     fn now_millis(&self) -> i64 {
-        todo!()
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis() as i64)
+            .unwrap_or(0)
     }
 }
 
@@ -70,7 +75,9 @@ impl FixedClock {
     /// receive a parameter that ought to be a field of an owning type; a
     /// clock genuinely has no owner and no other way to start.)
     pub fn starting_at(millis: i64) -> Self {
-        todo!()
+        FixedClock {
+            current_millis: millis,
+        }
     }
 
     /// Move the clock forward by a duration.
@@ -78,7 +85,7 @@ impl FixedClock {
     /// READS: the clock's stored value.
     /// WRITES: the clock's stored value.
     pub fn advance(&mut self, millis: i64) {
-        todo!()
+        self.current_millis += millis;
     }
 
     /// Move the clock to an absolute time.
@@ -88,12 +95,12 @@ impl FixedClock {
     ///
     /// For a test that needs to be exactly on a deadline rather than near it.
     pub fn set(&mut self, millis: i64) {
-        todo!()
+        self.current_millis = millis;
     }
 }
 
 impl Clock for FixedClock {
     fn now_millis(&self) -> i64 {
-        todo!()
+        self.current_millis
     }
 }

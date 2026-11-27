@@ -118,6 +118,11 @@ pub struct PausedCycle {
 /// as a parameter.
 /// WRITES: its own fields only. It never touches the clock, the GUI, the
 /// tray, or the filesystem.
+///
+/// # Invariant
+///
+/// The cycle is paused exactly when `paused` is `Some`. `state` and
+/// `paused` cannot disagree, because every transition sets both.
 #[derive(Debug, Clone)]
 pub struct Cycle {
     /// The phase the cycle is in.
@@ -135,13 +140,43 @@ pub struct Cycle {
     paused: Option<PausedCycle>,
 }
 
+/// A cycle in its starting state: greeting, no countdown, nothing paused.
+///
+/// READS: nothing.
+/// WRITES: nothing.
+///
+/// This is the cycle's one birth. There is no `new` alongside it -- a
+/// `Cycle` reaches its starting state only by being born this way, and
+/// `start_greeting` is the way back to that state from anywhere else.
+impl Default for Cycle {
+    fn default() -> Self {
+        Cycle::new()
+    }
+}
+
 impl Cycle {
+    /// A cycle in its starting state: greeting, no countdown, nothing paused.
+    ///
+    /// READS: nothing.
+    /// WRITES: nothing.
+    ///
+    /// This is the cycle's one birth. `start_greeting` is the way back to
+    /// this state from anywhere else.
+    pub fn new() -> Self {
+        Cycle {
+            state: PetState::Greeting,
+            cycle_count: 0,
+            deadline_millis: None,
+            paused: None,
+        }
+    }
+
     /// The phase the cycle is in.
     ///
     /// READS: the cycle's state.
     /// WRITES: nothing.
     pub fn state(&self) -> PetState {
-        todo!()
+        self.state
     }
 
     /// How many rest phases have completed.
@@ -149,7 +184,18 @@ impl Cycle {
     /// READS: the cycle's count.
     /// WRITES: nothing.
     pub fn count(&self) -> u32 {
-        todo!()
+        self.cycle_count
+    }
+
+    /// Which phase a pause interrupted.
+    ///
+    /// READS: the paused record.
+    /// WRITES: nothing.
+    ///
+    /// `None` unless the cycle is paused. This is what tells `resume` whether
+    /// to bring back the work phase or the rest phase.
+    pub fn paused_phase(&self) -> Option<PausedPhase> {
+        self.paused.map(|paused| paused.phase)
     }
 
     /// Begin the greeting: the state the app starts in.
@@ -159,8 +205,15 @@ impl Cycle {
     ///
     /// Ports `startGreeting()` in `web/lib/state-machine.js:62-70`. The
     /// cycle count is NOT reset -- the JavaScript keeps it too.
+    ///
+    /// This is also how a cycle is BORN. A cycle starts in the greeting
+    /// state, and this is the only way to reach it, so there is no separate
+    /// constructor to get out of step with it.
     pub fn start_greeting(&mut self) -> Vec<CycleEffect> {
-        todo!()
+        self.state = PetState::Greeting;
+        self.deadline_millis = None;
+        self.paused = None;
+        vec![CycleEffect::StopCountdownDisplay, CycleEffect::HideOverlay]
     }
 
     /// Begin the work phase for the full 20 minutes.
@@ -170,7 +223,7 @@ impl Cycle {
     ///
     /// Ports `startSleeping()` in `web/lib/state-machine.js:72-111`.
     pub fn start_sleeping(&mut self, now_millis: i64) -> Vec<CycleEffect> {
-        todo!()
+        self.start_sleeping_for(now_millis, SLEEP_DURATION_MILLIS)
     }
 
     /// Begin the rest phase for the full 20 seconds.
@@ -181,7 +234,7 @@ impl Cycle {
     /// Ports `startResting()` in `web/lib/state-machine.js:113-138`. This is
     /// the only transition that increments the cycle count.
     pub fn start_resting(&mut self, now_millis: i64) -> Vec<CycleEffect> {
-        todo!()
+        self.start_resting_for(now_millis, REST_DURATION_MILLIS)
     }
 
     /// Begin the work phase for a given duration.
@@ -196,7 +249,14 @@ impl Cycle {
         now_millis: i64,
         duration_millis: i64,
     ) -> Vec<CycleEffect> {
-        todo!()
+        self.state = PetState::Sleeping;
+        self.deadline_millis = Some(now_millis + duration_millis.max(MINIMUM_PHASE_MILLIS));
+        self.paused = None;
+        vec![
+            CycleEffect::StartCountdownDisplay,
+            CycleEffect::HideOverlay,
+            CycleEffect::MovePetToHomeSpot,
+        ]
     }
 
     /// Begin the rest phase for a given duration.
@@ -207,7 +267,15 @@ impl Cycle {
     /// Ports `startRestingFor()` in `web/lib/state-machine.js:210-236`. The
     /// duration is clamped to at least `MINIMUM_PHASE_MILLIS`.
     pub fn start_resting_for(&mut self, now_millis: i64, duration_millis: i64) -> Vec<CycleEffect> {
-        todo!()
+        self.state = PetState::Resting;
+        self.deadline_millis = Some(now_millis + duration_millis.max(MINIMUM_PHASE_MILLIS));
+        self.paused = None;
+        self.cycle_count += 1;
+        vec![
+            CycleEffect::StartCountdownDisplay,
+            CycleEffect::ShowOverlay,
+            CycleEffect::MovePetToScreenCentre,
+        ]
     }
 
     /// Pause the cycle.
@@ -219,7 +287,24 @@ impl Cycle {
     /// nothing unless a countdown is running -- the JavaScript guards the
     /// same way at `:151`.
     pub fn pause(&mut self, now_millis: i64) -> Vec<CycleEffect> {
-        todo!()
+        let phase = match self.state {
+            PetState::Sleeping => PausedPhase::Sleeping,
+            PetState::Resting => PausedPhase::Resting,
+            _ => return Vec::new(),
+        };
+
+        let remaining = self
+            .remaining_millis(now_millis)
+            .unwrap_or(0)
+            .max(MINIMUM_PHASE_MILLIS);
+
+        self.state = PetState::Paused;
+        self.deadline_millis = None;
+        self.paused = Some(PausedCycle {
+            phase,
+            remaining_millis: remaining,
+        });
+        vec![CycleEffect::StopCountdownDisplay, CycleEffect::HideOverlay]
     }
 
     /// Resume a paused cycle.
@@ -239,7 +324,14 @@ impl Cycle {
     /// remaining time as an `Option` and "no record" is the honest way to
     /// say it.
     pub fn resume(&mut self, now_millis: i64) -> Vec<CycleEffect> {
-        todo!()
+        let Some(paused) = self.paused else {
+            return Vec::new();
+        };
+
+        match paused.phase {
+            PausedPhase::Resting => self.start_resting_for(now_millis, paused.remaining_millis),
+            PausedPhase::Sleeping => self.start_sleeping_for(now_millis, paused.remaining_millis),
+        }
     }
 
     /// Advance the cycle to the given time, ending the phase if it is over.
@@ -252,7 +344,19 @@ impl Cycle {
     /// one-second tick calls this instead, and the phase ends when the
     /// deadline has passed.
     pub fn tick(&mut self, now_millis: i64) -> Vec<CycleEffect> {
-        todo!()
+        let Some(deadline) = self.deadline_millis else {
+            return Vec::new();
+        };
+
+        if now_millis < deadline {
+            return Vec::new();
+        }
+
+        match self.state {
+            PetState::Sleeping => self.start_resting(now_millis),
+            PetState::Resting => self.start_sleeping(now_millis),
+            _ => Vec::new(),
+        }
     }
 
     /// How long the current phase has left, in milliseconds.
@@ -262,7 +366,8 @@ impl Cycle {
     ///
     /// `None` when no countdown is running. Never negative.
     pub fn remaining_millis(&self, now_millis: i64) -> Option<i64> {
-        todo!()
+        self.deadline_millis
+            .map(|deadline| (deadline - now_millis).max(0))
     }
 
     /// How many whole minutes the work phase has left.
@@ -274,6 +379,10 @@ impl Cycle {
     /// does with `Math.ceil(leftMs / 60000)`
     /// (`web/lib/state-machine.js:200`).
     pub fn minutes_left(&self, now_millis: i64) -> Option<i64> {
-        todo!()
+        let remaining = self.remaining_millis(now_millis)?;
+        // Round up, as the JavaScript does with `Math.ceil(leftMs / 60000)`.
+        // `div_ceil` is still unstable, so do it by hand: a remainder of
+        // anything but zero means one more whole minute is still to come.
+        Some(remaining / 60_000 + i64::from(remaining % 60_000 != 0))
     }
 }
