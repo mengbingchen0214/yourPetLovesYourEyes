@@ -31,7 +31,9 @@
 //! [`SAVE_THROTTLE_MILLIS`] -- the last write of a drag lands within a
 //! quarter second of the pet coming to rest.
 
+mod dialog;
 mod effects;
+mod images;
 mod jitter;
 mod overlay_view;
 mod paths;
@@ -40,19 +42,23 @@ mod window;
 
 pub use paths::{asset_path, config_path};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use plushie::event::{EffectEvent, EffectResult, WindowEvent, WindowEventType};
 use plushie::prelude::*;
 use serde_json::Value;
 
+use crate::app::dialog::Dialog;
+use crate::app::images::ImageSlot;
 use crate::domain::clock::{Clock, SystemClock};
 use crate::domain::config;
 use crate::domain::config::{UserConfig, WindowPosition};
 use crate::domain::countdown;
 use crate::domain::cycle::Cycle;
 use crate::domain::state::PetState;
+use crate::tray::menu::MenuState;
+use crate::tray::{self, TrayAction, TrayEvent};
 
 /// The id of the greeting card's start button.
 pub const GREETING_START_ID: &str = "greeting_start";
@@ -74,6 +80,18 @@ pub const TICK_TAG: &str = "tick";
 
 /// The tag of the display-size query.
 pub const MONITOR_TAG: &str = "monitor";
+
+/// The tag of the file dialog for the twenty-minute picture.
+pub const PICK_SLEEP_IMAGE_TAG: &str = "pick_sleep_image";
+
+/// The tag of the file dialog for the twenty-second picture.
+pub const PICK_REST_IMAGE_TAG: &str = "pick_rest_image";
+
+/// The tag of the file dialog for the menu bar icon.
+pub const PICK_TRAY_ICON_TAG: &str = "pick_tray_icon";
+
+/// The tag of the file dialog for the app icon.
+pub const PICK_APP_ICON_TAG: &str = "pick_app_icon";
 
 /// The shortest gap between two writes of the settings file, in milliseconds.
 pub const SAVE_THROTTLE_MILLIS: i64 = 250;
@@ -183,6 +201,9 @@ pub struct EyePet {
 
     /// The random source for the pet's first-run position.
     jitter: jitter::Jitter,
+
+    /// The window the user has asked for, if any.
+    pub dialog: Option<Dialog>,
 }
 
 impl EyePet {
@@ -207,6 +228,7 @@ impl EyePet {
             last_save_millis: 0,
             save_scheduled: false,
             jitter: jitter::Jitter::from_clock(),
+            dialog: None,
         }
     }
 
@@ -274,9 +296,14 @@ impl EyePet {
 
     /// Handle the result of a query the app issued.
     ///
-    /// READS: the answer to the display-size query.
-    /// WRITES: the pet window's position.
+    /// READS: the answer to the display-size query, or the file the user
+    /// chose in a dialog.
+    /// WRITES: the pet window's position, or the settings.
     pub fn on_effect_event(&mut self, event: &EffectEvent) -> Command {
+        if let EffectResult::FileOpened { path } = &event.result {
+            return self.on_file_chosen(&event.tag, Path::new(path));
+        }
+
         let payload = match &event.result {
             EffectResult::Orphaned(value) | EffectResult::Other(value) => value,
             _ => return Command::none(),
@@ -393,12 +420,14 @@ impl EyePet {
     /// Refresh the countdown text.
     ///
     /// READS: the cycle's deadline.
-    /// WRITES: the view state.
+    /// WRITES: the view state, and the menu bar.
     fn refresh_countdown(&mut self, now: i64) {
         self.view.countdown_text = match self.cycle.remaining_millis(now) {
             Some(remaining) => countdown::format_remaining(remaining),
             None => self.cycle.state().label().to_string(),
         };
+
+        self.refresh_tray();
     }
 
     /// Put the pet where it belongs: where the user left it, or somewhere
@@ -474,6 +503,172 @@ impl EyePet {
             ),
         }
     }
+
+    /// Act on what the user did to the menu bar item.
+    ///
+    /// READS: the tray's event queue.
+    /// WRITES: the model, and the windows.
+    ///
+    /// The tray's thread never changes anything itself. It says what the
+    /// user wants, and the app does it here, on the app's own thread.
+    pub fn handle_tray_events(&mut self) -> Command {
+        let mut commands = Vec::new();
+
+        for event in tray::drain_events() {
+            match event {
+                // The Electron tray shows the pet when it is clicked
+                // (`web/lib/tray-manager.js:139-144`).
+                TrayEvent::Clicked => self.view.pet_visible = true,
+                TrayEvent::MenuRequested => {
+                    if let Some(action) = self.show_tray_menu() {
+                        commands.push(self.apply_tray_action(action));
+                    }
+                }
+            }
+        }
+
+        Command::batch(commands)
+    }
+
+    /// Show the menu and find out what the user chose.
+    ///
+    /// READS: the model's state.
+    /// WRITES: the menu bar.
+    fn show_tray_menu(&self) -> Option<TrayAction> {
+        let state = MenuState {
+            countdown_text: self.view.countdown_text.clone(),
+            overlay_enabled: self.config.overlay_enabled,
+        };
+
+        // The item is taken out of its slot while the menu is open: the menu
+        // runs its own event loop, and the app's own loop can run inside it,
+        // and that loop would find the slot already borrowed.
+        let tray = tray::take();
+        let action = tray.as_ref().and_then(|tray| tray.show_menu(&state));
+        tray::put(tray);
+
+        action
+    }
+
+    /// Do what the user asked for from the menu.
+    ///
+    /// READS: the clock.
+    /// WRITES: the model, the windows, and the settings file.
+    fn apply_tray_action(&mut self, action: TrayAction) -> Command {
+        match action {
+            TrayAction::ShowPet => {
+                self.view.pet_visible = true;
+                Command::none()
+            }
+            TrayAction::HidePet => {
+                self.view.pet_visible = false;
+                Command::none()
+            }
+            TrayAction::TogglePause => self.toggle_pause(),
+            TrayAction::ToggleOverlay => self.toggle_overlay(),
+            TrayAction::PickSleepImage => self.pick_image(PICK_SLEEP_IMAGE_TAG),
+            TrayAction::PickRestImage => self.pick_image(PICK_REST_IMAGE_TAG),
+            TrayAction::PickTrayIcon => self.pick_image(PICK_TRAY_ICON_TAG),
+            TrayAction::PickAppIcon => self.pick_image(PICK_APP_ICON_TAG),
+            TrayAction::EditGreeting => {
+                self.dialog = Some(Dialog::Greeting);
+                Command::none()
+            }
+            TrayAction::ShowDonation => {
+                self.dialog = Some(Dialog::Donation);
+                Command::none()
+            }
+            TrayAction::Quit => Command::exit(),
+        }
+    }
+
+    /// Turn the rest overlay on or off.
+    ///
+    /// READS: the clock.
+    /// WRITES: the settings, the settings file, and the overlay.
+    ///
+    /// Ports `toggle-overlay` in `main.js:322-331`: turning it off takes the
+    /// overlay down at once, and turning it on brings it back only if the
+    /// pet is resting right now.
+    fn toggle_overlay(&mut self) -> Command {
+        self.config.overlay_enabled = !self.config.overlay_enabled;
+        self.write_settings();
+
+        if !self.config.overlay_enabled {
+            self.view.overlay_visible = false;
+        } else if self.cycle.state() == PetState::Resting {
+            self.view.overlay_visible = true;
+        }
+
+        Command::none()
+    }
+
+    /// Ask the user for a picture.
+    ///
+    /// READS: nothing.
+    /// WRITES: the window system.
+    ///
+    /// Ports `pickImageFor` in `main.js:112-131`, which opens a file dialog
+    /// that only offers images.
+    fn pick_image(&mut self, tag: &str) -> Command {
+        let options = FileDialogOpts::new()
+            .title("选择图片")
+            .filter("图片", &["png", "jpg", "jpeg", "gif", "webp"]);
+
+        Command::file_open_with(tag, options)
+    }
+
+    /// The user has chosen a picture.
+    ///
+    /// READS: the file the user chose.
+    /// WRITES: the settings, and the settings file.
+    ///
+    /// The chosen file is copied into the app's data directory, so that the
+    /// app still has the picture after the user moves or deletes the
+    /// original (`main.js:124-126`).
+    fn on_file_chosen(&mut self, tag: &str, path: &Path) -> Command {
+        let Some(slot) = ImageSlot::of_tag(tag) else {
+            return Command::none();
+        };
+
+        let Some(destination) = slot.copy_into(&paths::config_dir(), path) else {
+            return Command::none();
+        };
+
+        slot.put(&mut self.config, &destination);
+        self.write_settings();
+
+        if slot == ImageSlot::TrayIcon {
+            let _ = tray::with(|tray| tray.set_icon(&destination));
+        }
+
+        Command::none()
+    }
+
+    /// Show the countdown in the menu bar.
+    ///
+    /// READS: the model's countdown.
+    /// WRITES: the menu bar.
+    ///
+    /// The Electron tray puts the countdown in the status item's title on
+    /// macOS and the longer form in the tooltip
+    /// (`web/lib/tray-manager.js:53-64`).
+    fn refresh_tray(&self) {
+        let text = &self.view.countdown_text;
+
+        // The title is empty when there is no countdown running, as the
+        // Electron tray does (`web/lib/tray-manager.js:39-48`).
+        let title = if self.cycle.state().is_counting_down() {
+            text.clone()
+        } else {
+            String::new()
+        };
+
+        let _ = tray::with(|tray| {
+            tray.set_countdown(&title);
+            tray.set_tooltip(&format!("护眼Pet  倒计时: {text}"));
+        });
+    }
 }
 
 /// The event that asks for a delayed settings write.
@@ -507,7 +702,12 @@ impl plushie::App for EyePet {
     }
 
     fn update(model: &mut Self, event: Event) -> Command {
-        match &event {
+        // The menu bar item is not part of the window system, so its events
+        // arrive on their own. They are picked up here, on the app's own
+        // thread, before the event is looked at.
+        let tray_commands = model.handle_tray_events();
+
+        let command = match &event {
             Event::Window(window) => model.on_window_event(window),
             Event::Effect(effect) => model.on_effect_event(effect),
             _ => match event.widget_match() {
@@ -521,7 +721,9 @@ impl plushie::App for EyePet {
                 Some(Timer(tag)) if tag == TICK_TAG => model.tick(),
                 _ => Command::none(),
             },
-        }
+        };
+
+        Command::batch([tray_commands, command])
     }
 
     fn view(model: &Self, _widgets: &mut WidgetRegistrar) -> ViewList {

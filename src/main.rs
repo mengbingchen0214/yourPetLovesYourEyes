@@ -1,6 +1,6 @@
 //! EyePet's entry point.
 //!
-//! Implements `.planning/phases/05-plushie-rust/05-03-PLAN.md`.
+//! Implements `.planning/phases/05-plushie-rust/05-04-PLAN.md`.
 //!
 //! The behaviour lives in the library; this binary only starts it.
 //!
@@ -16,7 +16,33 @@
 //! `--plushie-script` runs an automation script against it.
 
 use eyepet::app::EyePet;
+use eyepet::tray;
 
 fn main() -> plushie::Result {
+    // The menu bar item is made here, on the main thread, before the window
+    // system starts. `NSStatusItem` belongs to the main thread and the
+    // `tray` crate refuses to build one anywhere else.
+    match make_tray() {
+        Ok(tray) => tray::install(tray),
+        Err(error) => eprintln!("{error}"),
+    }
+
     plushie::cli::run::<EyePet>()
+}
+
+/// The menu bar item, with the user's own icon if they have chosen one.
+///
+/// READS: the settings, and the icon file.
+/// WRITES: the macOS menu bar.
+fn make_tray() -> Result<tray::Tray, String> {
+    let settings_path = eyepet::app::config_path();
+    let settings = eyepet::domain::config::load(&settings_path);
+
+    let icon_path = settings
+        .tray_icon
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| eyepet::app::asset_path("icon.png"));
+
+    tray::Tray::new(&icon_path)
 }
