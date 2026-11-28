@@ -12,10 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  # ────────── macOS (two native architectures, no cross-compile) ──────────
-
+  # ────────── macOS x86_64 (Intel, native runner) ──────────
   build-macos-x86_64:
-    # macos-15 is Intel x86_64 native runner.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +38,8 @@ jobs:
           name: EyePet-macos-x86_64
           path: dist/EyePet-x86_64.zip
 
+  # ────────── macOS arm64 (Apple Silicon, native runner) ──────────
   build-macos-arm64:
-    # macos-14 is Apple Silicon native runner.
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -66,40 +64,7 @@ jobs:
           name: EyePet-macos-arm64
           path: dist/EyePet-arm64.zip
 
-  # ────────── Windows / Linux: compile-only for now ──────────
-  # tray + tray-menu crates are cross-platform, but objc2-* dependencies
-  # and src/tray/mod.rs / src/drag.rs call macOS-only APIs directly.
-  # These jobs will likely fail until we add cfg guards — but running
-  # them here surfaces the errors automatically. Fix in a later PR.
-
-  build-windows:
-    runs-on: windows-latest
-    continue-on-error: true  # expected to fail pre-cfg-guards
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build (compile-only, may fail before cfg guards are added)
-        run: cargo build --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: EyePet-windows-x86_64
-          path: target/release/eyepet.exe
-
-  build-linux:
-    runs-on: ubuntu-latest
-    continue-on-error: true  # expected to fail pre-cfg-guards
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build (compile-only, may fail before cfg guards are added)
-        run: cargo build --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: EyePet-linux-x86_64
-          path: target/release/eyepet
-
   # ────────── Auto-create GitHub Release on tag push ──────────
-
   release:
     needs: [build-macos-x86_64, build-macos-arm64]
     if: startsWith(github.ref, 'refs/tags/')
@@ -123,7 +88,8 @@ jobs:
             - `EyePet-x86_64.zip` — macOS Intel (native-built on GitHub `macos-15`)
             - `EyePet-arm64.zip` — macOS Apple Silicon (native-built on GitHub `macos-14`)
 
-            Windows / Linux builds: tracked in CI but not yet functional (need `cfg(target_os)` guards around macOS-only objc2 calls).
+            Windows / Linux: not supported yet (macOS-specific objc2 APIs).
+            Community PRs welcome if anyone wants to port.
 
             **Features**
             - Tray + pet window + 20/20/20 cycle
