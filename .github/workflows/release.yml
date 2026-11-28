@@ -7,6 +7,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+# Default GITHUB_TOKEN is read-only; writing a Release needs contents:write.
+permissions:
+  contents: write
+
 jobs:
   build-intel:
     # macos-15 is Intel x86_64 native runner — no cross-compile needed.
