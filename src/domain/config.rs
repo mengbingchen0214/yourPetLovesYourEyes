@@ -61,6 +61,17 @@ pub struct UserConfig {
     /// Whether the rest overlay covers the screen.
     #[serde(default = "default_overlay_enabled")]
     pub overlay_enabled: bool,
+
+    /// Whether to silently check for updates on launch (24-hour throttle).
+    #[serde(default = "default_auto_check")]
+    pub auto_check_update: bool,
+
+    /// Unix timestamp of the last successful update check (millis).
+    ///
+    /// Used to throttle auto-checks to once every 24 hours. `None` means
+    /// "never checked" -- so the next launch will check.
+    #[serde(default)]
+    pub last_update_check_unix_ms: Option<u64>,
 }
 
 /// The default for the overlay setting: on.
@@ -71,6 +82,12 @@ pub struct UserConfig {
 /// The JavaScript default is on -- `ctx.overlayEnabled` starts as `true`
 /// (`main.js:25`).
 fn default_overlay_enabled() -> bool {
+    true
+}
+
+/// Auto-check on by default -- Phase 3 brings this into the config so it can
+/// be toggled later if the UI wants one.
+fn default_auto_check() -> bool {
     true
 }
 
@@ -94,6 +111,8 @@ impl Default for UserConfig {
             greeting_text: None,
             saved_position: None,
             overlay_enabled: default_overlay_enabled(),
+            auto_check_update: default_auto_check(),
+            last_update_check_unix_ms: None,
         }
     }
 }

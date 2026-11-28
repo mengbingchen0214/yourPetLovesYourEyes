@@ -31,9 +31,6 @@
 //! [`SAVE_THROTTLE_MILLIS`] -- the last write of a drag lands within a
 //! quarter second of the pet coming to rest.
 
-/// Where "检查更新" opens.  Edit to your own GitHub Releases URL before publishing.
-const RELEASES_URL: &str = "https://github.com/mengbingchen0214/yourPetLovesYourEyes/releases";
-
 pub mod dialog;
 pub mod drag;
 mod effects;
@@ -47,6 +44,7 @@ mod window;
 pub use paths::{asset_path, config_path};
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use plushie::event::{EffectEvent, EffectResult, WindowEvent, WindowEventType};
@@ -64,6 +62,7 @@ use crate::domain::cycle::Cycle;
 use crate::domain::state::PetState;
 use crate::tray::menu::MenuState;
 use crate::tray::{self, TrayAction, TrayEvent};
+use crate::update::{self, ReleaseInfo, UpdateError};
 
 /// The id of the greeting card's start button.
 pub const GREETING_START_ID: &str = "greeting_start";
@@ -248,6 +247,26 @@ pub struct EyePet {
     ///
     /// `0` while no bubble is up.
     bubble_expires_millis: i64,
+
+    /// The one-way channel from background auto-update threads.
+    ///
+    /// Phase 3. `mpsc` because the background thread runs on `std::thread`
+    /// and needs to deliver results back to plushie's main thread. `None`
+    /// when no background work is in flight.
+    update_bg_rx: Option<mpsc::Receiver<UpdateBgMessage>>,
+}
+
+/// What a background auto-update thread just finished.
+#[derive(Debug, Clone)]
+enum UpdateBgMessage {
+    /// The initial check-for-update call returned, or failed.
+    CheckDone(Result<Option<ReleaseInfo>, UpdateError>),
+
+    /// The download + replace + relaunch finished (or failed to start).
+    ///
+    /// On success the old process is already gone -- this message only
+    /// arrives here on failure, so the user can see an error dialog.
+    DownloadDone(Result<(), UpdateError>),
 }
 
 /// The greeting the pet says.
@@ -293,6 +312,7 @@ impl EyePet {
             pet_position: None,
             speech_bubble: None,
             bubble_expires_millis: 0,
+            update_bg_rx: None,
         }
     }
 
@@ -344,6 +364,8 @@ impl EyePet {
         let effects = self.cycle.tick(now);
         self.refresh_countdown(now);
         self.clear_expired_bubble(now);
+        // Phase 3: poll the background auto-update channel every tick.
+        self.poll_update_bg_channel();
         effects::apply(self, &effects)
     }
 
@@ -404,6 +426,7 @@ impl EyePet {
             (&self.dialog, window_id),
             (Some(Dialog::Greeting { .. }), dialog::GREETING_WINDOW_ID)
                 | (Some(Dialog::Donation), dialog::DONATION_WINDOW_ID)
+                | (Some(Dialog::Update { .. }), dialog::UPDATE_WINDOW_ID)
         );
 
         if !is_a_dialog {
@@ -699,13 +722,9 @@ impl EyePet {
                 Command::none()
             }
             TrayAction::CheckUpdate => {
-                // plushie Command has no `open_url`, and we intentionally do not
-                // pull in reqwest for a one-shot update check.  Simply open the
-                // GitHub Releases page in the user's default browser so they can
-                // compare the latest tag with their own version.
-                //
-                // Auto-download + auto-replace stays Phase 3.
-                let _ = std::process::Command::new("open").arg(RELEASES_URL).spawn();
+                // Phase 3: run the real update check on a background thread
+                // instead of just opening the Releases page in the browser.
+                self.start_update_check();
                 Command::none()
             }
             TrayAction::Quit => Command::exit(),
@@ -784,6 +803,189 @@ impl EyePet {
     /// WRITES: the model.
     pub fn cancel_dialog(&mut self) {
         self.dialog = None;
+    }
+
+    // ── Phase 3: auto-update (GitHub Releases) ──────────────────────────
+
+    /// Start a background thread that queries GitHub for a newer release.
+    ///
+    /// READS: nothing.
+    /// WRITES: `update_bg_rx`, the dialog.
+    ///
+    /// Called from the tray "🔄 检查更新" handler, or from the auto-check
+    /// on launch. The thread is a plain `std::thread` -- plushie runs on
+    /// the main thread and we must not block the event loop while waiting
+    /// on a network request.
+    ///
+    /// Returns `true` if we actually started the check (no other background
+    /// work is in flight).
+    pub fn start_update_check(&mut self) -> bool {
+        if self.update_bg_rx.is_some() {
+            return false; // already checking or downloading
+        }
+
+        let version = env!("CARGO_PKG_VERSION").to_string();
+        let (tx, rx) = mpsc::channel();
+
+        std::thread::spawn(move || {
+            let result = update::check_for_update(&version);
+            let _ = tx.send(UpdateBgMessage::CheckDone(result));
+        });
+
+        self.update_bg_rx = Some(rx);
+        self.dialog = Some(Dialog::Update {
+            state: UpdateState::Checking,
+        });
+        true
+    }
+
+    /// Poll the background auto-update channel (non-blocking) and transition
+    /// the dialog state if a result arrived.
+    ///
+    /// READS: the bg channel.
+    /// WRITES: the dialog, `update_bg_rx`.
+    ///
+    /// Called on every 1-second tick.
+    pub fn poll_update_bg_channel(&mut self) {
+        let Some(rx) = self.update_bg_rx.as_ref() else {
+            return;
+        };
+
+        // Non-blocking -- if no result yet, we'll check again next tick.
+        let Ok(msg) = rx.try_recv() else {
+            return;
+        };
+
+        match msg {
+            UpdateBgMessage::CheckDone(Ok(Some(info))) => {
+                self.dialog = Some(Dialog::Update {
+                    state: UpdateState::Available {
+                        current: env!("CARGO_PKG_VERSION").to_string(),
+                        latest: info.version,
+                        body: info.body,
+                        size: info.download_size,
+                        download_url: info.download_url,
+                    },
+                });
+                self.update_bg_rx = None;
+                // Remember we checked, so auto-check does not fire again
+                // for 24 hours -- even though this was a manual check.
+                self.mark_last_update_checked();
+            }
+            UpdateBgMessage::CheckDone(Ok(None)) => {
+                self.dialog = Some(Dialog::Update {
+                    state: UpdateState::UpToDate {
+                        current: env!("CARGO_PKG_VERSION").to_string(),
+                    },
+                });
+                self.update_bg_rx = None;
+                self.mark_last_update_checked();
+            }
+            UpdateBgMessage::CheckDone(Err(err)) => {
+                self.dialog = Some(Dialog::Update {
+                    state: UpdateState::Error {
+                        message: err.to_string(),
+                    },
+                });
+                self.update_bg_rx = None;
+            }
+            UpdateBgMessage::DownloadDone(Ok(_)) => {
+                // The old process is gone if this ever arrives -- we would
+                // have relaunched. So this path is effectively impossible.
+            }
+            UpdateBgMessage::DownloadDone(Err(err)) => {
+                self.dialog = Some(Dialog::Update {
+                    state: UpdateState::Error {
+                        message: err.to_string(),
+                    },
+                });
+                self.update_bg_rx = None;
+            }
+        }
+    }
+
+    /// User clicked "立即更新" — download + replace + relaunch on a bg thread.
+    ///
+    /// READS: the current dialog's `Available` state.
+    /// WRITES: the dialog, `update_bg_rx`.
+    ///
+    /// On success the old `.app` is replaced, the new one is launched, and
+    /// this process exits -- so `DownloadDone(Ok(_))` is never observed.
+    pub fn start_update_download(&mut self) {
+        let Some(Dialog::Update { state }) = self.dialog.clone() else {
+            return;
+        };
+        let UpdateState::Available { latest, download_url, body: _, size: _, current: _ } = state
+        else {
+            return;
+        };
+
+        // Build a dummy ReleaseInfo from what we already fetched in the
+        // check step. We only need download_url to perform the update.
+        let release = ReleaseInfo {
+            tag: format!("v{latest}"),
+            version: latest,
+            body: String::new(),
+            download_url,
+            download_size: 0, // unused by perform_update
+        };
+
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            // perform_update returns Result<!, UpdateError> -- i.e. it only
+            // ever returns on error; on success it relaunches and exits.
+            let result = match update::perform_update(&release) {
+                Ok(never) => match never {}, // unreachable (!)
+                Err(err) => Err(err),
+            };
+            let _ = tx.send(UpdateBgMessage::DownloadDone(result));
+        });
+
+        self.update_bg_rx = Some(rx);
+        self.dialog = Some(Dialog::Update {
+            state: UpdateState::Downloading {
+                latest: release.version.clone(),
+            },
+        });
+    }
+
+    /// Remember that an update check just happened, so the 24h throttle
+    /// starts counting from now.
+    fn mark_last_update_checked(&mut self) {
+        self.config.last_update_check_unix_ms = Some(self.now_millis().max(0) as u64);
+        let _ = config::save(&self.settings_path, &self.config);
+    }
+
+    /// Whether a 24-hour window has passed since the last auto-update check.
+    ///
+    /// READS: the config.
+    /// WRITES: nothing.
+    ///
+    /// If there is no stored timestamp (`None`), we consider it "never
+    /// checked" and return `true` so the next auto-check runs.
+    fn auto_check_is_due(&self) -> bool {
+        const DAY_MILLIS: u64 = 24 * 60 * 60 * 1000;
+
+        if !self.config.auto_check_update {
+            return false;
+        }
+        let Some(last) = self.config.last_update_check_unix_ms else {
+            return true;
+        };
+        let now = self.now_millis().max(0) as u64;
+        now.saturating_sub(last) >= DAY_MILLIS
+    }
+
+    /// Kick off the auto-check on launch if 24+ hours have passed.
+    ///
+    /// READS: the config.
+    /// WRITES: the dialog, `update_bg_rx`.
+    ///
+    /// Called from `App::init()` after the EyePet is constructed.
+    pub fn maybe_start_auto_check(&mut self) {
+        if self.auto_check_is_due() {
+            self.start_update_check();
+        }
     }
 
     /// The user has put a finger on the pet.
@@ -935,12 +1137,16 @@ impl plushie::App for EyePet {
     fn init() -> (Self, Command) {
         let settings_path = paths::config_path();
         let config = config::load(&settings_path);
-        let pet = EyePet::new(
+        let mut pet = EyePet::new(
             Cycle::new(),
             config,
             Box::new(SystemClock::new()),
             settings_path,
         );
+        // Phase 3: auto-check on launch (once every 24 hours). We do this
+        // after construction so the model is fully wired up and can open
+        // the Checking dialog if needed.
+        pet.maybe_start_auto_check();
         (pet, Command::none())
     }
 
@@ -964,6 +1170,17 @@ impl plushie::App for EyePet {
                     Command::none()
                 }
                 Some(Click(id)) if id == dialog::GREETING_CANCEL_ID => {
+                    model.cancel_dialog();
+                    Command::none()
+                }
+                // Phase 3: update dialog buttons.
+                Some(Click(id)) if id == dialog::UPDATE_INSTALL_ID => {
+                    model.start_update_download();
+                    Command::none()
+                }
+                Some(Click(id)) if id == dialog::UPDATE_CANCEL_ID
+                    || id == dialog::UPDATE_OK_ID =>
+                {
                     model.cancel_dialog();
                     Command::none()
                 }
@@ -1018,6 +1235,9 @@ impl plushie::App for EyePet {
             }
             Some(Dialog::Donation) => {
                 windows.push(dialog::donation_window().into());
+            }
+            Some(Dialog::Update { .. }) => {
+                windows.push(dialog::update_window(model).into());
             }
             None => {}
         }

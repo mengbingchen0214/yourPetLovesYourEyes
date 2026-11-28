@@ -9,7 +9,9 @@
 //! - [`domain`] -- the pet's behaviour, with no GUI dependency
 //! - [`app`] -- the plushie windows and the binding of the domain to them
 //! - [`tray`] -- the macOS menu bar item
+//! - [`update`] -- Phase 3 automatic update via GitHub Releases
 
 pub mod app;
 pub mod domain;
 pub mod tray;
+pub mod update;
