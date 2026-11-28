@@ -100,6 +100,7 @@ fn asset_dirs() -> Vec<PathBuf> {
         }
     }
 
-    dirs.push(PathBuf::from("web").join("assets"));
+    dirs.push(PathBuf::from("assets"));   // project root
+    dirs.push(PathBuf::from("web").join("assets")); // fallback (old Electron layout, to be removed)
     dirs
 }

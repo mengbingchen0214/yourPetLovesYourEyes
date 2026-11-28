@@ -61,4 +61,4 @@ settings = { LSUIElement = true, NSHumanReadableCopyright = "2026 EyePet" }
 # searches Resources/assets/ as the first bundled-asset location after the
 # EYEPET_ASSETS env var — so the pet PNGs and the donation QR code will
 # be found from inside the .app bundle.
-resources = ["web/assets"]
+resources = ["assets"]
