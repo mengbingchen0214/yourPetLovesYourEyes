@@ -16,7 +16,7 @@ jobs:
   build-macos-x86_64:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           target: x86_64-apple-darwin
@@ -33,7 +33,7 @@ jobs:
           codesign --force --deep --sign - "$APP"
           cd dist && zip -r EyePet-x86_64.zip EyePet.app -x "*.DS_Store"
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: EyePet-macos-x86_64
           path: dist/EyePet-x86_64.zip
@@ -42,7 +42,7 @@ jobs:
   build-macos-arm64:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           target: aarch64-apple-darwin
@@ -59,7 +59,7 @@ jobs:
           codesign --force --deep --sign - "$APP"
           cd dist && zip -r EyePet-arm64.zip EyePet.app -x "*.DS_Store"
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: EyePet-macos-arm64
           path: dist/EyePet-arm64.zip
@@ -70,7 +70,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           path: dist
           merge-multiple: true
