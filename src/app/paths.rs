@@ -90,11 +90,14 @@ fn asset_dirs() -> Vec<PathBuf> {
         dirs.push(PathBuf::from(dir));
     }
 
-    if let Ok(executable) = env::current_exe()
-        && let Some(parent) = executable.parent()
-    {
-        dirs.push(parent.join("Resources").join("assets"));
-        dirs.push(parent.join("assets"));
+    if let Ok(executable) = env::current_exe() {
+        // macOS .app bundle: `Contents/MacOS/eyepet` → `Contents/Resources/assets`
+        if let Some(parent) = executable.parent() {
+            dirs.push(parent.join("assets")); // bare binary: ./assets/
+            if let Some(grandparent) = parent.parent() {
+                dirs.push(grandparent.join("Resources").join("assets")); // .app bundle
+            }
+        }
     }
 
     dirs.push(PathBuf::from("web").join("assets"));

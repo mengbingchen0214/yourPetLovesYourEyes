@@ -36,3 +36,29 @@ image = "0.25"
 opt-level = "z"
 lto = true
 strip = true
+
+[package.metadata.bundle]
+name = "EyePet"
+identifier = "com.eyepet.app"
+short_description = "A desktop pet that reminds you to rest your eyes every 20 minutes."
+long_description = """
+EyePet is a tiny desktop pet that lives in your menu bar. Every 20 minutes
+it comes out to remind you to look away from the screen for 20 seconds —
+the 20-20-20 rule. Drag it around, pick your own pet pictures, and pause
+it whenever you need.
+"""
+icon = ["build/icon.icns"]
+category = "public.app-category.utilities"
+osx_minimum_system_version = "11.0"
+
+[package.metadata.bundle.macos]
+# Tray app: no Dock icon, only menu bar. EyePet never shows a Dock tile.
+# LSUIElement=true is also how plushie/direct mode keeps the app hidden
+# from Cmd-Tab.
+settings = { LSUIElement = true, NSHumanReadableCopyright = "2026 EyePet" }
+
+# Resources get copied into .app/Contents/Resources/. paths.rs already
+# searches Resources/assets/ as the first bundled-asset location after the
+# EYEPET_ASSETS env var — so the pet PNGs and the donation QR code will
+# be found from inside the .app bundle.
+resources = ["web/assets"]

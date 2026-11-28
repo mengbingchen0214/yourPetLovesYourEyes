@@ -8,7 +8,15 @@ Rewritten in Rust with [plushie](https://plushie-ui.dev), replacing the old Elec
 
 ## Build and run
 
-Needs Rust 1.95+ (edition 2024) and macOS.
+Needs Rust 1.95+ (edition 2024) and macOS. Install Rust (which includes `cargo`) via [rustup](https://rustup.rs):
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+rustup toolchain install 1.95   # or just `rustup update` to get the latest stable
+```
+
+Then:
 
 ```bash
 cargo run                 # run it
