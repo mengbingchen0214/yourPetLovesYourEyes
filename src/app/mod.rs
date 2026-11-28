@@ -32,7 +32,7 @@
 //! quarter second of the pet coming to rest.
 
 /// Where "检查更新" opens.  Edit to your own GitHub Releases URL before publishing.
-const RELEASES_URL: &str = "https://github.com/your-org/yourPetLovesYourEyes/releases";
+const RELEASES_URL: &str = "https://github.com/mengbingchen0214/yourPetLovesYourEyes/releases";
 
 pub mod dialog;
 pub mod drag;

@@ -145,7 +145,7 @@
 - [x] Python 后端（去背景 + Q版化）
 - [x] Web 落地页（Netlify）
 
-### ✅ Phase 2（Rust 重写，2026 v0.1.0）
+### ✅ Phase 2（Rust 重写，2026 v0.1.1）
 - [x] Rust + plushie 原生重写（无 Chromium）
 - [x] 20/20/20 状态机 + 倒计时显示
 - [x] 托盘（倒计时、暂停/继续、个性化、对话框）
