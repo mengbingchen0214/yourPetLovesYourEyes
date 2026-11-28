@@ -415,13 +415,12 @@ fn update_body(model: &EyePet) -> View {
             text("EyePet 自动更新")
                 .id("update_title")
                 .size(18.0)
-                .weight(FontWeight::Bold),
+                .color(Color::hex("#333333")),
         )
         .child(
             text(&body_text)
                 .id("update_body")
-                .size(14.0)
-                .wrap(true),
+                .size(14.0),
         );
 
     if !buttons.is_empty() {

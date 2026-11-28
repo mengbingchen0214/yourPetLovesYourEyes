@@ -51,7 +51,7 @@ use plushie::event::{EffectEvent, EffectResult, WindowEvent, WindowEventType};
 use plushie::prelude::*;
 use serde_json::Value;
 
-use crate::app::dialog::Dialog;
+use crate::app::dialog::{Dialog, UpdateState};
 use crate::app::drag::Drag;
 use crate::app::images::ImageSlot;
 use crate::domain::clock::{Clock, SystemClock};
