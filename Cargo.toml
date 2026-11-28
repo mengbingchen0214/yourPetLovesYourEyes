@@ -23,11 +23,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSApplication",
     "NSEvent",
 ] }
-# Used directly to construct a MainThreadMarker so we can call
-# NSApplication::sharedApplication on the main thread before the tray.
-# objc2-app-kit transitively depends on objc2, but `MainThreadMarker` lives
-# here and needs a direct dependency to be `use`able.
-objc2 = "0.6"
 # Used for the height of the screen, so that the menu's position can be
 # measured in the same units the tray-menu crate uses. It is the same
 # crate, and the same function, that the tray crate uses.

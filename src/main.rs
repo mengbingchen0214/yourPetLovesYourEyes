@@ -17,8 +17,7 @@
 
 use eyepet::app::EyePet;
 use eyepet::tray;
-use objc2::main_thread_marker::MainThreadMarker;
-use objc2_app_kit::NSApplication;
+use objc2_app_kit::{MainThreadMarker, NSApplication};
 
 fn main() -> plushie::Result {
     // Boot AppKit *before* constructing the tray icon.
@@ -35,9 +34,8 @@ fn main() -> plushie::Result {
     // replaces it. plushie::cli::run will call it again inside its own
     // bootstrap -- that is fine, it is a singleton.
     //
-    // SAFETY: we are on the main thread (this is a #[no_main] or regular main
-    // binary, macOS is single-process GUI; nothing else has hijacked the main
-    // thread yet because nothing has started the runloop).
+    // SAFETY: we are on the main thread (regular main binary, nothing has
+    // started the runloop yet, so nothing else has hijacked the main thread).
     let mtm = unsafe { MainThreadMarker::new_unchecked() };
     let _ = NSApplication::sharedApplication(mtm);
 
