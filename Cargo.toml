@@ -23,6 +23,11 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSApplication",
     "NSEvent",
 ] }
+# objc2::MainThreadMarker is re-exported at the crate root (from private
+# module main_thread_marker). Needed because objc2-app-kit::NSApplication::sharedApplication
+# takes MainThreadMarker, but objc2-app-kit does not itself re-export that
+# type — it only lives on objc2's public root.
+objc2 = "0.6"
 # Used for the height of the screen, so that the menu's position can be
 # measured in the same units the tray-menu crate uses. It is the same
 # crate, and the same function, that the tray crate uses.

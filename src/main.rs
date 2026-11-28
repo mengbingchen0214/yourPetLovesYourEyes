@@ -17,7 +17,8 @@
 
 use eyepet::app::EyePet;
 use eyepet::tray;
-use objc2_app_kit::{MainThreadMarker, NSApplication};
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSApplication;
 
 fn main() -> plushie::Result {
     // Boot AppKit *before* constructing the tray icon.
