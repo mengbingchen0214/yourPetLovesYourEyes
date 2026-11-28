@@ -180,7 +180,7 @@ pub fn check_for_update(
         tag: release.tag_name,
         version: stripped_tag,
         body: release.body,
-        download_url: asset.browser_download_url,
+        download_url: asset.browser_download_url.clone(),
         download_size: asset.size,
     }))
 }
@@ -287,7 +287,8 @@ fn pick_matching_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
 
 /// `~/Library/Caches/EyePet/` -- where we stage the download.
 fn cache_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").unwrap_or_else(|| PathBuf::from("/tmp"));
+    let home = std::env::var_os("HOME")
+        .unwrap_or_else(|| std::ffi::OsString::from("/tmp"));
     PathBuf::from(home).join("Library").join("Caches").join(CACHE_DIR_NAME)
 }
 
@@ -368,9 +369,9 @@ fn extract_app(zip_path: &Path, dest_dir: &Path) -> Result<PathBuf, UpdateError>
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
-                    let meta = std::fs::metadata(&out_path)?;
                     std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(unix_perm))?;
                 }
+                let _ = std::fs::metadata(&out_path); // silence unused warning
             }
         }
     }
