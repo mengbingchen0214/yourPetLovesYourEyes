@@ -8,7 +8,7 @@ Rewritten in Rust with [plushie](https://plushie-ui.dev), replacing the old Elec
 
 ## Build and run
 
-Needs Rust 1.95+ (edition 2024) and macOS. Install Rust (which includes `cargo`) via [rustup](https://rustup.rs):
+Needs Rust 1.95+ (edition 2024) and **macOS**. Windows and Linux are not supported yet — `src/tray/mod.rs` and `src/drag.rs` call macOS-specific `objc2` APIs directly, and these have not been wrapped in `#[cfg(target_os)]` guards. The `tray` crate used for the menu bar item is cross-platform, so porting is mainly a matter of adding those guards and replacing the two `objc2` calls with `tray`-crate equivalents. Community PRs welcome. Install Rust (which includes `cargo`) via [rustup](https://rustup.rs):
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
