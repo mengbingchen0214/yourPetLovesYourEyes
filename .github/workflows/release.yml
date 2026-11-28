@@ -86,7 +86,7 @@ jobs:
 
             **Downloads**
             - `EyePet-x86_64.zip` — macOS Intel (native-built on GitHub `macos-15`)
-            - `EyePet-arm64.zip` — macOS Apple Silicon (native-built on GitHub `macos-14`)
+            - `EyePet-arm64.zip` — macOS Apple Silicon (native-built on GitHub `macos-15`)
 
             Windows / Linux: not supported yet (macOS-specific objc2 APIs).
             Community PRs welcome if anyone wants to port.

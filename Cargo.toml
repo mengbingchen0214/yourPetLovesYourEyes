@@ -1,6 +1,6 @@
 [package]
 name = "eyepet"
-version = "0.1.1"
+version = "3.0.0"
 edition = "2024"
 
 [dependencies]
@@ -20,6 +20,7 @@ tray-menu = "=0.1.2"
 # opens in the right place on a Retina display.
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
+    "NSApplication",
     "NSEvent",
 ] }
 # Used for the height of the screen, so that the menu's position can be

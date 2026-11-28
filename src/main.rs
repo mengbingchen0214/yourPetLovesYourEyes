@@ -17,8 +17,24 @@
 
 use eyepet::app::EyePet;
 use eyepet::tray;
+use objc2_app_kit::NSApplication;
 
 fn main() -> plushie::Result {
+    // Boot AppKit *before* constructing the tray icon.
+    //
+    // macOS 15 (Sequoia) made NSStatusItem lazily register a CGS/SkyLight
+    // connection listener via +[NSCGSStatusItem addNavigationChangedNotificationHandler:],
+    // which calls CGSConnectionByID. That assertion requires the CoreGraphics
+    // connection to already be up -- which only happens the first time someone
+    // touches NSApplication.sharedApplication().
+    //
+    // On older macOS the tray happened to survive because NSStatusItem did not
+    // eagerly reach into SkyLight. The old approach ("build tray before the
+    // window system starts") is dead on macOS 15+. Booting NSApplication first
+    // replaces it. plushie::cli::run will call it again inside its own
+    // bootstrap -- that is fine, it is a singleton.
+    let _ = unsafe { NSApplication::sharedApplication() };
+
     // The menu bar item is made here, on the main thread, before the window
     // system starts. `NSStatusItem` belongs to the main thread and the
     // `tray` crate refuses to build one anywhere else.
