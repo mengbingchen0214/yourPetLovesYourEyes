@@ -63,11 +63,6 @@ pub enum CycleEffect {
     /// layer's business -- the cycle does not know the user's position.
     MovePetToHomeSpot,
 
-    /// Put the pet at the centre of the screen.
-    ///
-    /// Ports `moveToCenter()` in `web/lib/state-machine.js:38-51`.
-    MovePetToScreenCentre,
-
     /// Start displaying the countdown.
     ///
     /// Ports `trayManager.startTrayCountdownTicker(...)`.

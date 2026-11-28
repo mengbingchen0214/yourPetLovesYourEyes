@@ -131,9 +131,6 @@ pub struct MonitorSize {
 enum PendingMove {
     /// To where the user last dragged it, or to a random spot.
     Home,
-
-    /// To the middle of the display.
-    Centre,
 }
 
 /// What the windows are currently showing.
@@ -579,14 +576,6 @@ impl EyePet {
         self.request_move(PendingMove::Home)
     }
 
-    /// Put the pet in the middle of the display.
-    ///
-    /// READS: nothing.
-    /// WRITES: the pet window's position.
-    fn move_pet_to_centre(&mut self) -> Command {
-        self.request_move(PendingMove::Centre)
-    }
-
     /// Arrange a move that needs to know how big the display is.
     ///
     /// READS: the display size, if it is known.
@@ -630,10 +619,6 @@ impl EyePet {
                     MARGIN + self.jitter.below(span_y as u64) as f32,
                 )
             }
-            PendingMove::Centre => (
-                (monitor.width - window::PLACEMENT_WIDTH) / 2.0,
-                (monitor.height - window::PLACEMENT_HEIGHT) / 2.0,
-            ),
         }
     }
 

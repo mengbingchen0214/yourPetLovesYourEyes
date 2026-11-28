@@ -28,7 +28,6 @@ pub fn apply(model: &mut EyePet, effects: &[CycleEffect]) -> Command {
             CycleEffect::ShowOverlay => model.view.overlay_visible = true,
             CycleEffect::HideOverlay => model.view.overlay_visible = false,
             CycleEffect::MovePetToHomeSpot => commands.push(model.move_pet_home()),
-            CycleEffect::MovePetToScreenCentre => commands.push(model.move_pet_to_centre()),
             CycleEffect::StartCountdownDisplay => model.view.countdown_visible = true,
             CycleEffect::StopCountdownDisplay => model.view.countdown_visible = false,
         }
