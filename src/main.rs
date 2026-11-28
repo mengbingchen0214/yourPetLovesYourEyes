@@ -17,6 +17,7 @@
 
 use eyepet::app::EyePet;
 use eyepet::tray;
+use objc2::main_thread_marker::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 
 fn main() -> plushie::Result {
@@ -33,7 +34,12 @@ fn main() -> plushie::Result {
     // window system starts") is dead on macOS 15+. Booting NSApplication first
     // replaces it. plushie::cli::run will call it again inside its own
     // bootstrap -- that is fine, it is a singleton.
-    let _ = unsafe { NSApplication::sharedApplication() };
+    //
+    // SAFETY: we are on the main thread (this is a #[no_main] or regular main
+    // binary, macOS is single-process GUI; nothing else has hijacked the main
+    // thread yet because nothing has started the runloop).
+    let mtm = unsafe { MainThreadMarker::new_unchecked() };
+    let _ = NSApplication::sharedApplication(mtm);
 
     // The menu bar item is made here, on the main thread, before the window
     // system starts. `NSStatusItem` belongs to the main thread and the
