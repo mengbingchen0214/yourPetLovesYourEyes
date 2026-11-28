@@ -145,7 +145,7 @@
 - [x] Python 后端（去背景 + Q版化）
 - [x] Web 落地页（Netlify）
 
-### ✅ Phase 2（Rust 重写，2026 v0.1.1）
+### ✅ Phase 2（Rust 重写，2026 v3.0.1）
 - [x] Rust + plushie 原生重写（无 Chromium）
 - [x] 20/20/20 状态机 + 倒计时显示
 - [x] 托盘（倒计时、暂停/继续、个性化、对话框）
@@ -154,9 +154,10 @@
 - [x] 双击宠物气泡提示
 - [x] 休息时不强制跳屏幕中央
 - [x] 宠物窗口 88% 不透明度
-- [x] GitHub Actions CI（arm64 + x86_64 native runner）
+- [x] GitHub Actions CI（arm64 latest + x86_64 15+ native runner）
 - [x] 删除旧 Electron 文件（25 项）
 - [x] 删除 Web 落地页 + Python backend（Q1 决策：不保留 Netlify）
+- [x] macOS 15 Sequoia 托盘初始化修复（NSApplication bootstrap 在 NSStatusItem 之前）
 
 ### 🔲 Phase 3（自动更新）
 - [ ] 托盘菜单 → 检查更新 → GitHub Release 检查
@@ -196,7 +197,7 @@
 | 状态机 | 纯 Rust 枚举 + 模式匹配（无外部状态库） |
 | 配置持久化 | JSON（serde）写入 `~/Library/Application Support/EyePet/config.json` |
 | 自动更新 | GitHub Releases API + reqwest + zip |
-| CI/CD | GitHub Actions（macos-14 arm64 + macos-15 x86_64 native runner） |
+| CI/CD | GitHub Actions（arm64 macOS-latest + x86_64 macOS-15 native runner） |
 | 分发 | `.app` bundle（Info.plist + assets + binary，codesign ad-hoc） |
 
 ---

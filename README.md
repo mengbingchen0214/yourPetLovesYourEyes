@@ -68,7 +68,18 @@ Written down because none of these can be solved by reading the documentation.
 
 ### 1. There is no system tray in plushie or iced
 
-The menu bar item is built with the `tray` crate (`NSStatusItem`). An `NSStatusItem` belongs to the main thread, so the app has to run plushie in **direct mode** (the renderer in the same process, on the same thread) — otherwise the item cannot be made before the window system starts.
+The menu bar item is built with the `tray` crate (`NSStatusItem`). An `NSStatusItem` belongs to the main thread, so the app has to run plushie in **direct mode** (the renderer in the same process, on the same thread) — otherwise the item cannot be made on the main thread while the renderer owns the event loop.
+
+#### macOS 15 Sequoia fix
+
+On macOS 15, `NSStatusItem` lazily registers a CGS/SkyLight connection listener that `CGSConnectionByID` on an uninitialized CoreGraphics connection → `SIGABRT`. The fix is to bootstrap `NSApplication.sharedApplication()` **before** constructing the tray item. The current `main.rs` does this:
+
+```rust
+let mtm = unsafe { MainThreadMarker::new_unchecked() };
+let _ = NSApplication::sharedApplication(mtm);
+```
+
+Bootstrapping AppKit up front is now part of the contract — the tray is *made after* the window system's foundation is laid, not before. `plushie::cli::run` will call it again inside its own bootstrap; that is fine, `NSApplication` is a singleton.
 
 ### 2. The menu's position: three coordinate systems
 
@@ -122,6 +133,7 @@ The editor buffer of a `text_input` is re-seeded from the `value` property every
 | The rest overlay | Covers the **primary display only**. plushie cannot enumerate displays (`monitor_size` reports the size of the one display a window is on). On a single-display machine this matches the original. |
 | The pet's first position | The original measured the display's *work area* (without the Dock and the menu bar); here the whole display is used, so the pet lands a little lower. |
 | While resting | The overlay covers the primary display only; other displays are not covered. |
+| macOS 15 bootstrap order | The tray icon is now created *after* `NSApplication` is bootstrapped, not before. Required for Sequoia compatibility. |
 
 ---
 
@@ -132,9 +144,20 @@ The editor buffer of a `text_input` is re-seeded from the `value` property every
 >
 > **What it does now**: the menu bar item is kept in a `thread_local!` `RefCell<Option<Tray>>`, with `install` / `take` / `put` / `with` to reach it. The type system then says "only the main thread may touch this" rather than leaving it in a comment.
 >
-> **Why that is acceptable**: everything this app does is already on the main thread — that is exactly why plushie's direct mode was chosen (the menu bar item has to be made on the main thread, before the window system starts). The item is `take()`n out while the menu is open and `put()` back afterwards, because the menu is modal and runs an event loop of its own.
+> **Why that is acceptable**: everything this app does is already on the main thread — that is exactly why plushie's direct mode was chosen. The item is `take()`n out while the menu is open and `put()` back afterwards, because the menu is modal and runs an event loop of its own.
 >
 > **What needs reviewing**: this puts "main thread only" into the types rather than into a convention. If the app ever grows a background thread — moving the file dialog off the main thread, say — this has to be looked at again.
+
+---
+
+## Platform strategy
+
+| Architecture | macOS versions | CI runner |
+|---|---|---|
+| x86_64 (Intel) | **15+** (Sequoia and newer) | `macos-15` |
+| arm64 (Apple Silicon) | **latest** (whatever Apple ships) | `macos-latest` |
+
+Why the split: Intel Macs stay on macOS 15 for the foreseeable future (Sequoia is their last major release), while Apple Silicon gets every new OS as it lands. The two `.app` bundles are built natively on their own runners — no cross-compilation.
 
 ---
 
