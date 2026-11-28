@@ -2,7 +2,7 @@
 //! that puts the domain's cycle in front of the user.
 //!
 //! Implements `.planning/phases/05-plushie-rust/05-03-PLAN.md`.
-//!
+
 //! # What is different from the Electron version
 //!
 //! **The pet is a widget tree, not a web page.** The Electron version renders
@@ -30,6 +30,9 @@
 //! is no "drag ended" event, so the position is written at most every
 //! [`SAVE_THROTTLE_MILLIS`] -- the last write of a drag lands within a
 //! quarter second of the pet coming to rest.
+
+/// Where "检查更新" opens.  Edit to your own GitHub Releases URL before publishing.
+const RELEASES_URL: &str = "https://github.com/your-org/yourPetLovesYourEyes/releases";
 
 pub mod dialog;
 pub mod drag;
@@ -693,6 +696,16 @@ impl EyePet {
             }
             TrayAction::ShowDonation => {
                 self.open_donation_dialog();
+                Command::none()
+            }
+            TrayAction::CheckUpdate => {
+                // plushie Command has no `open_url`, and we intentionally do not
+                // pull in reqwest for a one-shot update check.  Simply open the
+                // GitHub Releases page in the user's default browser so they can
+                // compare the latest tag with their own version.
+                //
+                // Auto-download + auto-replace stays Phase 3.
+                let _ = std::process::Command::new("open").arg(RELEASES_URL).spawn();
                 Command::none()
             }
             TrayAction::Quit => Command::exit(),

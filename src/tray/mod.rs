@@ -76,6 +76,11 @@ pub enum TrayAction {
     /// Show the donation window.
     ShowDonation,
 
+    /// Open the GitHub Releases page so the user can see if there is a newer version.
+    ///
+    /// Auto-download + auto-replace is Phase 3 (reqwest + zip + replace logic).
+    CheckUpdate,
+
     /// Quit the app.
     Quit,
 }

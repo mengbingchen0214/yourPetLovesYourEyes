@@ -13,7 +13,7 @@
 
 use eyepet::tray::TrayAction;
 use eyepet::tray::menu::{
-    COUNTDOWN, DONATION, EDIT_GREETING, HIDE_PET, MenuItem, MenuState,
+    CHECK_UPDATE, COUNTDOWN, DONATION, EDIT_GREETING, HIDE_PET, MenuItem, MenuState,
     PICK_REST_IMAGE, PICK_SLEEP_IMAGE, PICK_TRAY_ICON, QUIT, SHOW_PET, TOGGLE_OVERLAY,
     TOGGLE_PAUSE, action_of, describe,
 };
@@ -51,6 +51,7 @@ fn the_menu_has_the_same_lines_as_the_electron_one() {
             "暂停/继续",
             "屏幕遮罩: 开启",
             "个性化",
+            "🔄 检查更新",
             "☕ 支持开发者",
             "Quit 退出",
         ]
@@ -173,6 +174,7 @@ fn the_lines_map_onto_the_right_actions() {
     assert_eq!(action_of(PICK_TRAY_ICON), Some(TrayAction::PickTrayIcon));
     assert_eq!(action_of(EDIT_GREETING), Some(TrayAction::EditGreeting));
     assert_eq!(action_of(DONATION), Some(TrayAction::ShowDonation));
+    assert_eq!(action_of(CHECK_UPDATE), Some(TrayAction::CheckUpdate));
     assert_eq!(action_of(QUIT), Some(TrayAction::Quit));
 }
 

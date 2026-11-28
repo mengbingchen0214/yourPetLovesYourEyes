@@ -1,4 +1,7 @@
-# 护眼Pet / EyePet — 产品规格书 v1.0
+# 护眼Pet / EyePet — 产品规格书 v1.1
+
+> 2026-11 更新：从 Electron + JS 重写为 **Rust + plushie**。
+> 本文件只保留**产品设计**（用户看到什么、能做什么）。**实现细节**（窗口系统、托盘、20/20/20 状态机）在 README.md 的 "Layout" 和 "The hard parts of using plushie" 章节。
 
 ## 1. Concept & Vision
 
@@ -20,102 +23,104 @@
 
 ### 2.1 护眼提醒系统
 - 每 **20 分钟**触发一次休息提醒（遵循 20-20-20 法则）
-- 提醒时全屏灰色遮罩覆盖所有显示器，宠物移动到屏幕中央
+- 提醒时全屏遮罩覆盖**主显示器**（plushie 限制，不支持多显示器枚举），宠物**不强制移回屏幕中央**（保持用户上次拖动的位置）
 - 休息持续 **20 秒**，结束后自动进入下一个周期
 - 可通过托盘菜单暂停 / 继续
 
 ### 2.2 桌面宠物（核心交互）
 - 宠物在桌面浮动（无边框透明窗口，始终置顶）
-- 可拖动位置
+- 窗口整体 **88% 不透明度**，背后桌面隐约可见
+- 可拖动位置（位置自动记住）
 - 双击宠物显示气泡提示
 - 睡觉状态有轻微浮动动画，休息状态有点头动画
-- 提醒时宠物自动移动到屏幕中央
 
 ### 2.3 宠物外观系统
 - 默认提供 1 种预设宠物形象（安球）
 - 用户可通过托盘菜单分别上传两张图片：
   - **20 分钟睡觉图**：日常陪伴状态
   - **20 秒休息图**：提醒休息时的唤醒状态
+- 同时可替换菜单栏图标
 
-### 2.4 宠物图像 Q 版化处理（Web 端）
-用户在落地页上传宠物照片，由后端处理后返回 Q 版图片，再应用到桌面宠物：
-
-```
-用户上传照片（Web 落地页）
-    ↓
-FastAPI 后端接收图片
-    ↓
-rembg 去背景 → 透明底 PNG
-    ↓
-色彩增强（饱和度 +30%、亮度 +5%、对比度 +10%）
-    ↓
-返回处理后图片（base64）供下载
-```
-
-### 2.5 个性化设置（托盘菜单）
+### 2.4 个性化设置（托盘菜单）
 右键托盘图标 → 个性化：
 - 更换 20 分钟宠物照（睡觉状态图）
 - 更换 20 秒宠物照（休息状态图）
 - 更换顶部图标（菜单栏图标）
-- 更换 App 图标（Dock 图标）
 - 修改问候语（首次启动欢迎文字）
 
-### 2.6 系统托盘
-- 左键单击：显示宠物窗口
-- 右键单击显示菜单：
+### 2.5 系统托盘
+- **左键单击**：显示 / 隐藏宠物窗口
+- **右键单击**显示菜单：
   - 显示 / 隐藏宠物
   - 倒计时实时显示
   - 暂停 / 继续
   - 屏幕遮罩开关
   - 个性化子菜单
+  - 检查更新（→ 自动下载 GitHub Release 的 .app）
   - 退出
 
-### 2.7 全局快捷键
-| 快捷键 | 功能 |
-|---|---|
-| ⌘⇧E | 切换宠物窗口显隐 |
+### 2.6 自动更新
+- 启动时 + 每 24 小时后台检查一次 GitHub Release
+- 托盘菜单 → 检查更新 → 即时检查
+- 发现新版本时弹窗提示版本号和更新说明
+- 确认后下载对应架构的 .app zip，自动替换并重启
 
 ---
 
-## 3. 技术方案
+## 3. 已知限制（plushie / macOS 框架约束）
 
-### 3.1 桌面客户端（Mac）
-**框架**：Electron + HTML/CSS/JS
+| 限制 | 原因 | 影响 |
+|---|---|---|
+| 无 Dock 图标 | plushie `direct` 模式无 dock tile API | 正常设计，就是托盘 app |
+| 遮罩仅覆盖主显示器 | plushie 不能枚举显示器 | 外接屏幕上看不到遮罩 |
+| 窗口初始位置用整屏而非工作区 | 无 Dock/menu bar 区域探测 | 可能有点低 |
+| 全局快捷键（⌘⇧E）未移植 | plushie 无全局 hotkey API | 只有托盘菜单切换 |
+| App 图标（Dock 图标）菜单项已移除 | LSUIElement=true 本来就不显示 Dock 图标 | 菜单项是空操作 |
+| 跨平台支持 | objc2-* 是 macOS-only crates，缺 cfg guard | 目前仅 macOS；Windows/Linux 留社区 PR |
 
+---
+
+## 4. 技术方案
+
+### 4.1 桌面客户端（macOS）
+**框架**：Rust + [plushie](https://plushie-ui.dev)（原生 GUI，基于 iced，无 Chromium）
+**托盘**：`tray` + `tray-menu` crates（NSStatusItem）
 **窗口规格**：
 - 宠物窗口：200 × 260 px，无边框、透明背景、始终置顶
-- 遮罩窗口：覆盖每个显示器全屏，点击穿透，始终置顶
+- 遮罩窗口：覆盖主显示器全屏，始终置顶
 
 **状态机**：
 
 | 状态 | 描述 |
 |---|---|
 | GREETING | 初始状态，显示问候语和「开始护眼」按钮 |
-| SLEEPING | 20 分钟倒计时中，宠物随机位置浮动 |
-| RESTING | 20 秒休息中，全屏遮罩 + 宠物移至中央 |
+| SLEEPING | 20 分钟倒计时中，宠物在 home spot 随机位置浮动 |
+| RESTING | 20 秒休息中，全屏遮罩，宠物保持原位 |
 | PAUSED | 已暂停，保留剩余时间 |
 
-**配置持久化**：用户自定义图片和问候语保存在 `app.getPath('userData')/config.json`
+**配置持久化**：用户自定义图片和问候语保存在 `~/Library/Application Support/EyePet/config.json`
 
-### 3.2 Web 端（落地页 + 图片处理演示）
-**框架**：纯 HTML，部署于 Netlify
+**资源加载顺序**（`src/app/paths.rs`）：
+1. `EYEPET_ASSETS` 环境变量（测试用）
+2. `.app bundle`: `Contents/Resources/assets/`
+3. 裸 binary 运行时：`./assets/`
+4. 源码树 fallback：`./assets/`（项目根）
 
-**功能**：产品落地页 + 宠物图片处理演示（上传 → Q版化 → 下载）
-
-### 3.3 图片处理后端
-**技术栈**：Python + FastAPI + rembg + Pillow
-
-**接口**：
-- `POST /process-qversion`：去背景 + 色彩增强，返回 base64 PNG
-- `POST /remove-background`：仅去背景
-
-### 3.4 提醒系统
-- `setTimeout` / `setInterval`（Electron 主进程）
-- 暂停时保留剩余毫秒数，继续时从断点恢复
+### 4.2 自动更新
+**后端**：GitHub Releases API（`https://api.github.com/repos/{owner}/{repo}/releases/latest`）
+**分发**：macOS arm64 + x86_64 两个 native runner 在 CI 上编 .app zip
+**流程**：
+```
+定时触发 → 请求 latest release → 比较 tag_name vs Cargo.toml version
+    ↓ 版本不同
+弹窗提示 → 用户确认 → 下载 .zip 到 ~/Library/Caches/EyePet/
+    ↓
+解压 → open 新 .app（macOS Gatekeeper 处理）
+```
 
 ---
 
-## 4. 商业化路径
+## 5. 商业化路径
 
 **推荐方案**：免费桌面端获取用户 → 小红书内容（宠物+Q版图对比）→ 引流微信私域 → 付费定制 Q 版宠物图（19.9 元/张）
 
@@ -124,11 +129,13 @@ rembg 去背景 → 透明底 PNG
 - "每天对着电脑，眼睛还好吗？"
 - **关键词**：Mac桌面宠物、自家宠物Q版、护眼提醒、办公室好物
 
+> 注：原 Electron 版有 Web 落地页（Netlify）和 Python FastAPI 图片处理后端，v1.1 起已从仓库移除。桌面端不再集成图片处理功能——纯 Rust 实现不含 Python 依赖。
+
 ---
 
-## 5. 产品路线图
+## 6. 产品路线图
 
-### ✅ Phase 1（已完成）
+### ✅ Phase 1（Electron 版，已上线）
 - [x] Electron 桌面客户端
 - [x] 20 分钟 / 20 秒护眼周期
 - [x] 全屏遮罩（支持多显示器）
@@ -138,54 +145,108 @@ rembg 去背景 → 透明底 PNG
 - [x] Python 后端（去背景 + Q版化）
 - [x] Web 落地页（Netlify）
 
-### 🔲 Phase 2（待开发）
+### ✅ Phase 2（Rust 重写，2026 v0.1.0）
+- [x] Rust + plushie 原生重写（无 Chromium）
+- [x] 20/20/20 状态机 + 倒计时显示
+- [x] 托盘（倒计时、暂停/继续、个性化、对话框）
+- [x] 自定义图片、图标、问候语（FileDialog）
+- [x] 拖拽位置自动保存
+- [x] 双击宠物气泡提示
+- [x] 休息时不强制跳屏幕中央
+- [x] 宠物窗口 88% 不透明度
+- [x] GitHub Actions CI（arm64 + x86_64 native runner）
+- [x] 删除旧 Electron 文件（25 项）
+- [x] 删除 Web 落地页 + Python backend（Q1 决策：不保留 Netlify）
+
+### 🔲 Phase 3（自动更新）
+- [ ] 托盘菜单 → 检查更新 → GitHub Release 检查
+- [ ] 新版本弹窗（版本号、更新说明、取消/更新）
+- [ ] 下载 zip 到 `~/Library/Caches/EyePet/`
+- [ ] 解压 + 替换 + 重启
+- [ ] 启动时自动检查（24 小时节流）
+- [ ] 清理 ~~cargo-bundle~~ 打包（GitHub Actions 直接组 .app）
+
+### 🔲 Phase 4（跨平台）
+- [ ] `Cargo.toml` objc2-* 依赖加 `cfg(target_os = "macos")`
+- [ ] `src/tray/mod.rs` / `src/drag.rs` 加 cfg guard，Windows/Linux 用 `tray` crate 等价 API
+- [ ] Windows tray-menu popup_position 实现
+- [ ] Linux StatusNotifierItem 验证
+- [ ] CI 加 Windows + Linux build job
+
+### 🔲 Phase 5（功能增强）
 - [ ] 可配置提醒间隔（15/20/30/45/60 分钟）
-- [ ] 拖动位置自动保存
-- [ ] 桌面端直接接入图片处理后端（上传即 Q 版化）
 - [ ] 更多预设宠物形象
 - [ ] 登录启动项设置
+- [ ] 护眼次数统计面板
 
-### 🔲 Phase 3（增长）
+### 🔲 Phase 6（增长）
 - [ ] 小红书账号启动
-- [ ] 付费 Q 版图定制服务
+- [ ] 付费 Q 版图定制服务（单独 Web 项目）
 - [ ] 护眼次数统计面板
 
 ---
 
-## 6. 技术栈总结
+## 7. 技术栈总结
 
 | 层 | 技术 |
 |---|---|
-| 桌面客户端 | Electron 41 + HTML/CSS/JS |
-| 图片处理后端 | Python + FastAPI + rembg + Pillow |
-| 落地页 | 纯 HTML → Netlify |
-| 分发 | .dmg 打包（electron-builder） |
+| 桌面客户端 | Rust + plushie 0.7.1（基于 iced） |
+| 托盘 | `tray 0.1.2` + `tray-menu 0.1.2` + `objc2-app-kit` / `objc2-core-graphics` |
+| 图片解码 | `image 0.25` |
+| 状态机 | 纯 Rust 枚举 + 模式匹配（无外部状态库） |
+| 配置持久化 | JSON（serde）写入 `~/Library/Application Support/EyePet/config.json` |
+| 自动更新 | GitHub Releases API + reqwest + zip |
+| CI/CD | GitHub Actions（macos-14 arm64 + macos-15 x86_64 native runner） |
+| 分发 | `.app` bundle（Info.plist + assets + binary，codesign ad-hoc） |
 
 ---
 
-## 7. 文件结构
+## 8. 文件结构
 
 ```
 eye-pet/
 ├── SPEC.md                  ← 本规格书
-├── README.md                ← GitHub 项目说明
-├── main.js                  ← Electron 主进程（状态机、托盘、计时器）
-├── preload.js               ← IPC 桥接（渲染进程安全 API）
-├── index.html               ← 桌面宠物界面
-├── overlay.html             ← 休息提醒全屏遮罩
-├── input-dialog.html        ← 问候语输入弹窗
-├── dialog-preload.js        ← 弹窗 IPC 桥接
-├── package.json
-├── backend/
-│   ├── server.py            ← FastAPI 图片处理服务
-│   └── requirements.txt
-├── web/
-│   └── index.html           ← Netlify 落地页
-├── assets/
+├── README.md                ← GitHub 项目说明（含架构和 plushie 坑）
+├── Cargo.toml               ← Rust 包定义（依赖、bundle 元数据）
+├── Cargo.lock               ← 精确依赖锁文件（二进制项目必须提交）
+├── src/
+│   ├── main.rs              ← 入口：做 NSStatusItem，交 plushie
+│   ├── lib.rs               ← 模块导出
+│   ├── domain/              ← 纯逻辑，无 GUI 依赖
+│   │   ├── cycle.rs         ← 20/20/20 状态机 + effects 枚举
+│   │   ├── config.rs        ← 设置读写（JSON 持久化）
+│   │   └── clock.rs         ← 可注入时钟（测试用固定时钟）
+│   ├── app/                 ← domain effects → plushie windows/commands
+│   │   ├── mod.rs           ← model + update + view
+│   │   ├── pet_view.rs      ← 宠物窗口（sprite + opacity + speech bubble）
+│   │   ├── overlay_view.rs  ← 休息遮罩（全屏 + 文字 + 倒计时）
+│   │   ├── dialog.rs        ← 问候对话框 + 捐赠对话框
+│   │   ├── drag.rs          ← 手动拖动（绕过 iced 无 currentEvent 的坑）
+│   │   ├── effects.rs       ← CycleEffect → Command 翻译
+│   │   ├── window.rs        ← 窗口规格（200×260 + AlwaysOnTop + transparent）
+│   │   ├── paths.rs         ← 资源加载顺序 + config dir 路径
+│   │   └── images.rs        ← ImageSlot 枚举 + PNG 解码
+│   └── tray/                ← macOS 菜单 bar item（NSStatusItem）
+│       ├── mod.rs           ← Tray 结构体 + 生命周期（thread_local + take/put）
+│       └── menu.rs          ← 菜单定义 + TrayAction 枚举
+├── assets/                  ← 项目根资源（Rust 版 canonical 位置）
 │   ├── angel.png            ← 默认宠物（睡觉）
-│   ├── angel-wakeup.png   ← 默认宠物（休息提醒）
-│   └── icon.png             ← 托盘图标
-├── build/                   ← 图标资源和打包配置
-└── scripts/
-    └── package.sh           ← 打包脚本
+│   ├── angel-wakeup.png     ← 默认宠物（休息唤醒）
+│   ├── angelicon.PNG        ← 菜单栏图标
+│   ├── icon.png             ← 备用图标
+│   └── donation-qrcode.jpeg ← 捐赠二维码
+├── build/
+│   ├── Info.plist           ← .app bundle 元数据（LSUIElement=true）
+│   ├── icon.icns            ← .app 图标
+│   └── icon.iconset/        ← icns 源文件
+├── tests/                   ← 黑盒测试（无 GUI）
+│   ├── cycle_behaviour.rs   ← 状态机所有分支
+│   ├── tray_menu.rs         ← 菜单项和 develop 一致
+│   └── ...
+├── .github/
+│   └── workflows/
+│       └── release.yml      ← CI：arm64 + x86_64 native build + Release
+└── .planning/
+    ├── RUST_MIGRATION_AUDIT.md  ← Rust 重写 vs develop 分支功能差异
+    └── NEXT_STEPS.md            ← 后续路线图
 ```

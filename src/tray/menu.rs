@@ -89,6 +89,9 @@ pub const PICK_TRAY_ICON: &str = "pick_tray_icon";
 /// The id of the "change the greeting" line.
 pub const EDIT_GREETING: &str = "edit_greeting";
 
+/// The id of the "check for updates" line.
+pub const CHECK_UPDATE: &str = "check_update";
+
 /// The id of the "support the developer" line.
 pub const DONATION: &str = "donation";
 
@@ -167,6 +170,11 @@ pub fn describe(state: &MenuState) -> Vec<MenuItem> {
         },
         MenuItem::Divider,
         MenuItem::Text {
+            id: CHECK_UPDATE,
+            label: "🔄 检查更新".to_string(),
+            enabled: true,
+        },
+        MenuItem::Text {
             id: DONATION,
             label: "☕ 支持开发者".to_string(),
             enabled: true,
@@ -240,6 +248,7 @@ pub fn action_of(id: &str) -> Option<TrayAction> {
         PICK_TRAY_ICON => Some(TrayAction::PickTrayIcon),
         EDIT_GREETING => Some(TrayAction::EditGreeting),
         DONATION => Some(TrayAction::ShowDonation),
+        CHECK_UPDATE => Some(TrayAction::CheckUpdate),
         QUIT => Some(TrayAction::Quit),
         _ => None,
     }
