@@ -102,16 +102,19 @@ pub const PICK_REST_IMAGE_TAG: &str = "pick_rest_image";
 /// The tag of the file dialog for the menu bar icon.
 pub const PICK_TRAY_ICON_TAG: &str = "pick_tray_icon";
 
-/// The tag of the file dialog for the app icon.
-pub const PICK_APP_ICON_TAG: &str = "pick_app_icon";
-
 /// The greeting the pet says when the user has not written one.
 ///
 /// The JavaScript has the same string at `main.js:197`.
 pub const DEFAULT_GREETING: &str = "我是安球，阿弥陀佛。";
 
-/// The shortest gap between two writes of the settings file, in milliseconds.
+/// How long the delayed write waits before actually going to disk, in milliseconds.
 pub const SAVE_THROTTLE_MILLIS: i64 = 250;
+
+/// How long a double-click speech bubble stays on screen, in milliseconds.
+///
+/// The Electron version shows it for three seconds
+/// (`web/index.html:506-512`).
+pub const BUBBLE_DURATION_MILLIS: i64 = 3000;
 
 /// The size of the display the pet is on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,6 +237,17 @@ pub struct EyePet {
     /// the moves the app asks for. The drag needs it to know how far the
     /// cursor is from the window's corner.
     pet_position: Option<(f64, f64)>,
+
+    /// The hint the pet just said, if the user double-clicked it.
+    ///
+    /// Ports `showBubble` from `web/index.html:506-512`: a short text that
+    /// appears above the pet for three seconds and then vanishes.
+    speech_bubble: Option<String>,
+
+    /// When the speech bubble expires, in milliseconds since the epoch.
+    ///
+    /// `0` while no bubble is up.
+    bubble_expires_millis: i64,
 }
 
 /// The greeting the pet says.
@@ -277,6 +291,8 @@ impl EyePet {
             dialog: None,
             drag: None,
             pet_position: None,
+            speech_bubble: None,
+            bubble_expires_millis: 0,
         }
     }
 
@@ -327,7 +343,32 @@ impl EyePet {
         let now = self.now_millis();
         let effects = self.cycle.tick(now);
         self.refresh_countdown(now);
+        self.clear_expired_bubble(now);
         effects::apply(self, &effects)
+    }
+
+    /// Show the short hint the pet says when the user double-clicks it.
+    ///
+    /// READS: the clock.
+    /// WRITES: the speech bubble and its expiry.
+    ///
+    /// Ports `showBubble('右键托盘图标查看设置')` from
+    /// `web/index.html:333-335`.
+    pub fn show_speech_bubble(&mut self) {
+        let now = self.now_millis();
+        self.speech_bubble = Some("右键托盘图标查看设置".to_string());
+        self.bubble_expires_millis = now + BUBBLE_DURATION_MILLIS;
+    }
+
+    /// Clear the speech bubble if it has been up long enough.
+    ///
+    /// READS: the clock.
+    /// WRITES: the speech bubble.
+    fn clear_expired_bubble(&mut self, now_millis: i64) {
+        if self.speech_bubble.is_some() && self.bubble_expires_millis <= now_millis {
+            self.speech_bubble = None;
+            self.bubble_expires_millis = 0;
+        }
     }
 
     /// Handle a window lifecycle event.
@@ -661,7 +702,6 @@ impl EyePet {
             TrayAction::PickSleepImage => self.pick_image(PICK_SLEEP_IMAGE_TAG),
             TrayAction::PickRestImage => self.pick_image(PICK_REST_IMAGE_TAG),
             TrayAction::PickTrayIcon => self.pick_image(PICK_TRAY_ICON_TAG),
-            TrayAction::PickAppIcon => self.pick_image(PICK_APP_ICON_TAG),
             TrayAction::EditGreeting => {
                 self.open_greeting_dialog();
                 Command::none()
@@ -917,6 +957,10 @@ impl plushie::App for EyePet {
             Event::Effect(effect) => model.on_effect_event(effect),
             _ => match event.widget_match() {
                 Some(Click(id)) if id == GREETING_START_ID => model.start_cycle(),
+                Some(DoubleClick(id, _)) if id == PET_SPRITE_ID => {
+                    model.show_speech_bubble();
+                    Command::none()
+                }
                 Some(Click(id)) if id == dialog::GREETING_OK_ID => {
                     model.confirm_greeting();
                     Command::none()

@@ -21,9 +21,6 @@ pub enum ImageSlot {
 
     /// The picture in the macOS menu bar.
     TrayIcon,
-
-    /// The picture of the app itself.
-    AppIcon,
 }
 
 impl ImageSlot {
@@ -36,7 +33,6 @@ impl ImageSlot {
             crate::app::PICK_SLEEP_IMAGE_TAG => Some(ImageSlot::SleepImage),
             crate::app::PICK_REST_IMAGE_TAG => Some(ImageSlot::RestImage),
             crate::app::PICK_TRAY_ICON_TAG => Some(ImageSlot::TrayIcon),
-            crate::app::PICK_APP_ICON_TAG => Some(ImageSlot::AppIcon),
             _ => None,
         }
     }
@@ -54,7 +50,6 @@ impl ImageSlot {
             ImageSlot::SleepImage => "sleepImage",
             ImageSlot::RestImage => "restImage",
             ImageSlot::TrayIcon => "trayIcon",
-            ImageSlot::AppIcon => "appIcon",
         }
     }
 
@@ -84,7 +79,6 @@ impl ImageSlot {
             ImageSlot::SleepImage => config.sleep_image = Some(path),
             ImageSlot::RestImage => config.rest_image = Some(path),
             ImageSlot::TrayIcon => config.tray_icon = Some(path),
-            ImageSlot::AppIcon => config.app_icon = Some(path),
         }
     }
 }

@@ -86,9 +86,6 @@ pub const PICK_REST_IMAGE: &str = "pick_rest_image";
 /// The id of the "change the menu bar icon" line.
 pub const PICK_TRAY_ICON: &str = "pick_tray_icon";
 
-/// The id of the "change the app icon" line.
-pub const PICK_APP_ICON: &str = "pick_app_icon";
-
 /// The id of the "change the greeting" line.
 pub const EDIT_GREETING: &str = "edit_greeting";
 
@@ -159,11 +156,6 @@ pub fn describe(state: &MenuState) -> Vec<MenuItem> {
                 MenuItem::Text {
                     id: PICK_TRAY_ICON,
                     label: "更换顶部图标".to_string(),
-                    enabled: true,
-                },
-                MenuItem::Text {
-                    id: PICK_APP_ICON,
-                    label: "更换App图标".to_string(),
                     enabled: true,
                 },
                 MenuItem::Text {
@@ -246,7 +238,6 @@ pub fn action_of(id: &str) -> Option<TrayAction> {
         PICK_SLEEP_IMAGE => Some(TrayAction::PickSleepImage),
         PICK_REST_IMAGE => Some(TrayAction::PickRestImage),
         PICK_TRAY_ICON => Some(TrayAction::PickTrayIcon),
-        PICK_APP_ICON => Some(TrayAction::PickAppIcon),
         EDIT_GREETING => Some(TrayAction::EditGreeting),
         DONATION => Some(TrayAction::ShowDonation),
         QUIT => Some(TrayAction::Quit),

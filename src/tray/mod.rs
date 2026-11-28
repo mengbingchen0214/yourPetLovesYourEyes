@@ -70,9 +70,6 @@ pub enum TrayAction {
     /// Choose a new picture for the menu bar icon.
     PickTrayIcon,
 
-    /// Choose a new picture for the app icon.
-    PickAppIcon,
-
     /// Change the greeting the pet says.
     EditGreeting,
 

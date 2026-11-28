@@ -37,24 +37,83 @@ const DEFAULT_REST_IMAGE: &str = "angel-wakeup.png";
 
 /// The pet window's contents, for whichever phase the pet is in.
 ///
-/// READS: the model's cycle state and settings.
+/// READS: the model's cycle state, settings, and speech-bubble.
 /// WRITES: nothing.
 ///
 /// The whole window is wrapped in a pointer area, so that the pet can be
 /// picked up anywhere on it. The Electron version does the same with
 /// `#pet-container`, the outermost element of the page
 /// (`web/index.html:208,340`).
+///
+/// Double-clicking anywhere on the window pops a short hint bubble above the
+/// pet -- the same "右键托盘图标查看设置" hint that the Electron version
+/// shows (`web/index.html:333-335,506-512`).
 pub fn pet_view(model: &EyePet) -> View {
     pointer_area(PET_SPRITE_ID)
         .on_press(PET_DRAG_FAMILY)
+        .on_double_click(true)
         .cursor(CursorStyle::Grab)
         .a11y(&drag_handle_a11y())
-        .child(match model.cycle.state() {
-            PetState::Greeting => greeting_card(model),
-            PetState::Sleeping => sprite(model, sleep_float()),
-            PetState::Resting => sprite(model, rest_nod()),
-            PetState::Paused => paused(model),
-        })
+        .child(bubble_layer(model))
+        .into()
+}
+
+/// The pet's contents layered under a double-click speech bubble.
+///
+/// READS: the model's speech-bubble state and cycle phase.
+/// WRITES: nothing.
+fn bubble_layer(model: &EyePet) -> View {
+    let pet = match model.cycle.state() {
+        PetState::Greeting => greeting_card(model),
+        PetState::Sleeping => sprite(model, sleep_float()),
+        PetState::Resting => sprite(model, rest_nod()),
+        PetState::Paused => paused(model),
+    };
+    let bubble = model
+        .speech_bubble
+        .as_ref()
+        .map(|text| speech_bubble(text));
+
+    let mut stack_builder = stack().width(Fill).height(Fill).child(pet);
+    if let Some(b) = bubble {
+        stack_builder = stack_builder.child(b);
+    }
+    stack_builder.into()
+}
+
+/// The short hint that hovers above the pet after a double-click.
+///
+/// READS: nothing -- the caller passes the text.
+/// WRITES: nothing.
+///
+/// Ports `#speech-bubble` from `web/index.html:125-141`: a translucent white
+/// pill centred above the pet with a soft shadow.
+fn speech_bubble(hint: &str) -> View {
+    floating()
+        .id("speech_bubble_float")
+        .translate_y(-38.0)
+        .width(Fill)
+        .height(Fill)
+        .child(
+            container()
+                .id("speech_bubble")
+                .align_x(Align::Center)
+                .align_y(Align::Start)
+                .padding(Padding::new(4.0, 10.0, 4.0, 10.0))
+                .background(Color::rgba(255.0, 255.0, 255.0, 0.92))
+                .border(Border::new().radius(10.0))
+                .shadow(
+                    Shadow::new()
+                        .color(Color::rgba(0.0, 0.0, 0.0, 0.15))
+                        .offset(0.0, 2.0)
+                        .blur_radius(6.0),
+                )
+                .child(
+                    text(hint)
+                        .size(12.0)
+                        .color(Color::hex("#333333")),
+                ),
+        )
         .into()
 }
 

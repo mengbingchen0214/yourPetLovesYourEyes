@@ -13,7 +13,7 @@
 
 use eyepet::tray::TrayAction;
 use eyepet::tray::menu::{
-    COUNTDOWN, DONATION, EDIT_GREETING, HIDE_PET, MenuItem, MenuState, PICK_APP_ICON,
+    COUNTDOWN, DONATION, EDIT_GREETING, HIDE_PET, MenuItem, MenuState,
     PICK_REST_IMAGE, PICK_SLEEP_IMAGE, PICK_TRAY_ICON, QUIT, SHOW_PET, TOGGLE_OVERLAY,
     TOGGLE_PAUSE, action_of, describe,
 };
@@ -75,7 +75,6 @@ fn the_personalisation_submenu_has_the_same_lines_as_the_electron_one() {
             "更换20分钟宠物照",
             "更换20秒宠物照",
             "更换顶部图标",
-            "更换App图标",
             "修改问候语",
         ]
     );
@@ -172,7 +171,6 @@ fn the_lines_map_onto_the_right_actions() {
     );
     assert_eq!(action_of(PICK_REST_IMAGE), Some(TrayAction::PickRestImage));
     assert_eq!(action_of(PICK_TRAY_ICON), Some(TrayAction::PickTrayIcon));
-    assert_eq!(action_of(PICK_APP_ICON), Some(TrayAction::PickAppIcon));
     assert_eq!(action_of(EDIT_GREETING), Some(TrayAction::EditGreeting));
     assert_eq!(action_of(DONATION), Some(TrayAction::ShowDonation));
     assert_eq!(action_of(QUIT), Some(TrayAction::Quit));
