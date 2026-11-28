@@ -280,7 +280,9 @@ impl Cycle {
         vec![
             CycleEffect::StartCountdownDisplay,
             CycleEffect::ShowOverlay,
-            CycleEffect::MovePetToScreenCentre,
+            // NOTE: intentionally no MovePetToScreenCentre -- user wants the
+            // pet to stay where they last dragged it, not jump to screen centre
+            // every 20 minutes. See GitHub issue #N/A.
         ]
     }
 

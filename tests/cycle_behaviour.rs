@@ -73,12 +73,14 @@ fn starting_resting_sets_the_rest_deadline_and_counts_the_cycle() {
 }
 
 #[test]
-fn starting_resting_shows_the_overlay_and_moves_the_pet_to_the_centre() {
+fn starting_resting_shows_the_overlay() {
     let mut cycle = new_cycle();
     let effects = cycle.start_resting(NOW);
 
     assert!(effects.contains(&CycleEffect::ShowOverlay));
-    assert!(effects.contains(&CycleEffect::MovePetToScreenCentre));
+    // Intentionally no MovePetToScreenCentre -- the pet should stay where
+    // the user dragged it, not jump to screen centre every 20 minutes.
+    assert!(!effects.contains(&CycleEffect::MovePetToScreenCentre));
 }
 
 #[test]

@@ -182,7 +182,8 @@ fn sprite(model: &EyePet, animation: Animatable<f32>) -> View {
                 .width(Fill)
                 .height(Fill)
                 .content_fit(ContentFit::Contain)
-                .alt("护眼宠物"),
+                .alt("护眼宠物")
+                .opacity(0.88),
         )
         .into()
 }
