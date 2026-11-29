@@ -195,7 +195,7 @@ pub fn check_for_update(
 ///
 /// This function does **not** return on success -- it calls [`relaunch`]
 /// which replaces the running binary and exits the current process.
-pub fn perform_update(release: &ReleaseInfo) -> Result<!, UpdateError> {
+pub fn perform_update(release: &ReleaseInfo) -> Result<(), UpdateError> {
     let cache_dir = cache_dir();
     std::fs::create_dir_all(&cache_dir)?;
 
@@ -223,7 +223,8 @@ pub fn perform_update(release: &ReleaseInfo) -> Result<!, UpdateError> {
     let _ = std::fs::remove_dir_all(&backup_path);
 
     // 5. Relaunch (never returns)
-    Ok(relaunch()?)
+    relaunch()?;
+    Ok(())
 }
 
 /// Replace the running process with the freshly-downloaded `.app`.
@@ -237,7 +238,7 @@ pub fn perform_update(release: &ReleaseInfo) -> Result<!, UpdateError> {
 /// fresh in a clean runloop.
 ///
 /// The function never returns on success.
-pub fn relaunch() -> Result<!, UpdateError> {
+pub fn relaunch() -> Result<(), UpdateError> {
     let current_app = current_app_path()?;
 
     // Ask LaunchServices to start the new copy. `open` returns as soon as
@@ -252,9 +253,8 @@ pub fn relaunch() -> Result<!, UpdateError> {
     // Give LaunchServices a beat to start the new one before we vanish.
     std::thread::sleep(std::time::Duration::from_millis(200));
 
-    // Goodbye. The `!` return type means the caller knows this never
-    // returns on the success path.
-    std::process::exit(0);
+    // Goodbye. The process never returns on the success path.
+    std::process::exit(0)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────
@@ -364,7 +364,7 @@ fn extract_app(zip_path: &Path, dest_dir: &Path) -> Result<PathBuf, UpdateError>
 
             // Restore Unix executable bit if the entry had one (zip stores
             // external attributes as Unix permissions + MS-DOS dir flag).
-            let unix_perm = (entry.unix_mode().unwrap_or(0) & 0o777) as u32;
+            let unix_perm = entry.unix_mode().unwrap_or(0) & 0o777;
             if unix_perm & 0o111 != 0 {
                 #[cfg(unix)]
                 {

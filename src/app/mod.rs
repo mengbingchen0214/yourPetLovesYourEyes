@@ -496,7 +496,10 @@ impl EyePet {
                 // the clicks meant for the desktop behind it. The Electron
                 // overlay does the same with `setIgnoreMouseEvents`
                 // (`web/lib/overlay-manager.js:43`).
-                Command::enable_mouse_passthrough(window::OVERLAY_WINDOW_ID)
+                Command::batch([
+                    Command::move_window(window::OVERLAY_WINDOW_ID, 0.0, 0.0),
+                    Command::enable_mouse_passthrough(window::OVERLAY_WINDOW_ID),
+                ])
             }
             dialog::GREETING_WINDOW_ID => {
                 // Put the caret in the field, the way the Electron dialog
@@ -931,20 +934,18 @@ impl EyePet {
         };
 
         let (tx, rx) = mpsc::channel();
+        let version = release.version.clone();
         std::thread::spawn(move || {
-            // perform_update returns Result<!, UpdateError> -- i.e. it only
-            // ever returns on error; on success it relaunches and exits.
-            let result = match update::perform_update(&release) {
-                Ok(never) => match never {}, // unreachable (!)
-                Err(err) => Err(err),
-            };
+            // perform_update returns Ok(()) only when it could not relaunch;
+            // on success it replaces the app and exits this process.
+            let result = update::perform_update(&release);
             let _ = tx.send(UpdateBgMessage::DownloadDone(result));
         });
 
         self.update_bg_rx = Some(rx);
         self.dialog = Some(Dialog::Update {
             state: UpdateState::Downloading {
-                latest: release.version.clone(),
+                latest: version,
             },
         });
     }
@@ -1221,7 +1222,7 @@ impl plushie::App for EyePet {
 
         if model.view.overlay_visible {
             windows.push(
-                window::overlay_window()
+                window::overlay_window(model)
                     .child(overlay_view::overlay_view(model))
                     .into(),
             );

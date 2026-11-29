@@ -118,12 +118,17 @@ pub fn pet_window(model: &EyePet) -> WindowBuilder {
 ///
 /// The scrim itself is the same grey the Electron overlay uses:
 /// `rgba(128, 128, 128, 0.55)` (`web/overlay.html:7-10`).
-pub fn overlay_window() -> WindowBuilder {
+pub fn overlay_window(model: &EyePet) -> WindowBuilder {
+    let (width, height) = model
+        .monitor
+        .map(|m| (m.width, m.height))
+        .unwrap_or((1920.0, 1080.0));
     window(OVERLAY_WINDOW_ID)
         .title("护眼休息")
+        .width(width)
+        .height(height)
         .transparent(true)
         .decorations(false)
         .resizable(false)
         .level(WindowLevel::AlwaysOnTop)
-        .fullscreen(true)
 }

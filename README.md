@@ -122,6 +122,25 @@ The renderer closes every window that is not in the view list. So "open the dial
 
 The editor buffer of a `text_input` is re-seeded from the `value` property every time the widget is rebuilt. The model therefore has to own the draft text and write it back on every keystroke, or the next frame puts the old text back.
 
+### 8. "Fullscreen" on macOS quietly drops the window to the ordinary level
+
+plushie has no fullscreen window of its own. `fullscreen(true)` on a window
+becomes winit's `Fullscreen::Borderless(None)`, and winit's macOS backend
+answers that with `NSWindow.toggleFullScreen(nil)` — after **resetting the
+window's level to normal**, because "the window level must be restored from
+`CGShieldingWindowLevel()+1` back to normal in order for `toggleFullScreen` to do
+anything". A menu-bar app that is not frontmost cannot enter a full-screen Space
+at all, so the transition fails **silently**.
+
+Measured on the rest overlay: with `fullscreen(true)` the window came up at the
+size of the display but at **layer 0 (ordinary)** — behind every other app's
+window, and under the always-on-top pet. The screen was never covered.
+
+So the overlay does **not** ask for fullscreen. It is sized to the display
+(`width`/`height`) and moved to the display's top-left corner with
+`Command::move_window`, and it keeps `AlwaysOnTop`. Measured after the change:
+the overlay is **layer 3 (always on top), 1280×800 at (0,0)**.
+
 ---
 
 ## Honest differences from the Electron version
