@@ -2,15 +2,15 @@
 # Build EyePetSwift into a real .app bundle. No Xcode project file needed:
 # swiftc compiles the sources, and we assemble the bundle layout ourselves.
 #
-# Usage:
-#   bash build.sh            # auto-detect host arch + OS (for local testing)
-#   bash build.sh intel      # x86_64, macOS 14 minimum  (used by CI)
-#   bash build.sh arm64      # aarch64, macOS 14 minimum  (used by CI)
-#   bash build.sh arm64 15.0 # aarch64, macOS 15 minimum  (override min OS)
+# Every invocation MUST produce a concrete -target (Swift rejects a target
+# with no deployment version).
 #
-# The min-OS argument sets both the swiftc deployment target AND the
-# bundle's LSMinimumSystemVersion. It's not a suggestion -- swiftc will
-# refuse to link APIs that are newer than the target.
+# Usage:
+#   bash build.sh intel          # x86_64,  target x86_64-apple-macosx15.0
+#   bash build.sh intel 14.5     # x86_64,  override min OS
+#   bash build.sh arm64          # aarch64, target aarch64-apple-macosx26.0
+#   bash build.sh arm64 25.0     # aarch64, override min OS
+#   bash build.sh auto           # default host arch + runner/Swift-implied OS
 
 set -euo pipefail
 
@@ -20,36 +20,47 @@ OUT="$ROOT/EyePetSwift/build/EyePetSwift.app"
 ASSETS="$ROOT/assets"
 
 ARCH_ARG="${1:-auto}"
-MIN_OS="${2:-}"
+MIN_OS_ARG="${2:-}"
 
-# ── Resolve arch + min OS ──────────────────────────────────────────────
+# ── Version from env or git (falls back to 4.0.0) ────────────────────
+# CI can override via GITHUB_REF_NAME when this is a tag push, e.g. "v4.0.4".
+FULL_VERSION="${EYEPET_VERSION:-}"
+if [ -z "$FULL_VERSION" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+  FULL_VERSION="$GITHUB_REF_NAME"
+fi
+if [ -z "$FULL_VERSION" ] && command -v git >/dev/null 2>&1; then
+  FULL_VERSION="$(git describe --tags --always 2>/dev/null || echo unknown)"
+fi
+# Strip leading "v" from git tags.
+APP_VERSION="${FULL_VERSION#v}"
+if [ "$APP_VERSION" = "unknown" ] || [ -z "$APP_VERSION" ]; then
+  APP_VERSION="4.0.0"
+fi
+
+# ── Resolve arch + default min OS ─────────────────────────────────────
 case "$ARCH_ARG" in
   intel|x86_64)
     ARCH="x86_64"
-    MIN_OS="${MIN_OS:-15.0}"   # Intel floor: Sequoia 15+
+    DEFAULT_MIN_OS="15.0"
     ;;
   arm64|aarch64|apple-silicon)
     ARCH="aarch64"
-    # No floor for arm64 -- compiled on macos-latest, target whatever
-    # SDK the runner ships.  The runner always has the most recent OS.
-    MIN_OS="${MIN_OS:-0}"
+    # arm64 built on macos-latest runner — target macOS 26 per user spec.
+    DEFAULT_MIN_OS="26.0"
     ;;
   auto|"")
     ARCH="$(uname -m | sed 's/x86_64/x86_64/; s/arm64/aarch64/')"
-    MIN_OS="$(swiftc -target "$ARCH-apple-macosx" -version 2>&1 | sed -n 's/.*Target: .*macosx\([0-9.]*\).*/\1/p')"
+    # Swift's own default for the host SDK.
+    DEFAULT_MIN_OS="$(swiftc -target "$ARCH-apple-macosx" -version 2>&1 | sed -n 's/.*Target: .*macosx\([0-9.]*\).*/\1/p')"
     ;;
   *)
-    echo "Unknown arch: $ARCH_ARG  (use: intel | arm64)" >&2
+    echo "Unknown arch: $ARCH_ARG  (use: intel | arm64 | auto)" >&2
     exit 2
     ;;
 esac
 
-# MIN_OS=0 means "no floor" -- let swiftc pick the runner's own SDK version.
-if [ "$MIN_OS" = "0" ]; then
-  TARGET="${ARCH}-apple-macosx"
-else
-  TARGET="${ARCH}-apple-macosx${MIN_OS}"
-fi
+MIN_OS="${MIN_OS_ARG:-$DEFAULT_MIN_OS}"
+TARGET="${ARCH}-apple-macosx${MIN_OS}"
 
 echo "==> arch=$ARCH  min-macOS=$MIN_OS  target=$TARGET"
 
@@ -69,16 +80,7 @@ for f in angel.png angel-wakeup.png angelicon.PNG donation-qrcode.jpeg icon.png;
     [ -f "$ASSETS/$f" ] && cp "$ASSETS/$f" "$OUT/Contents/Resources/" || true
 done
 
-# ── Info.plist (min OS driven by the -target we compiled for) ──────────
-# Info.plist — LSMinimumSystemVersion is set only for architectures with
-# an explicit floor.  arm64 on macos-latest has no floor, so we omit it
-# entirely and macOS defaults it to whatever SDK the binary was built with.
-if [ "$MIN_OS" = "0" ]; then
-  MIN_OS_PLIST_ENTRY=""
-else
-  MIN_OS_PLIST_ENTRY="    <key>LSMinimumSystemVersion</key><string>${MIN_OS}</string>"
-fi
-
+# ── Info.plist ─────────────────────────────────────────────────────────
 cat > "$OUT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -87,12 +89,12 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>EyePet</string>
     <key>CFBundleDisplayName</key><string>护眼Pet</string>
     <key>CFBundleIdentifier</key><string>com.eyepet.swift</string>
-    <key>CFBundleShortVersionString</key><string>4.0.0</string>
-    <key>CFBundleVersion</key><string>4.0.0</string>
+    <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
+    <key>CFBundleVersion</key><string>${APP_VERSION}</string>
     <key>CFBundleExecutable</key><string>EyePetSwift</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSUIElement</key><true/>
-${MIN_OS_PLIST_ENTRY}
+    <key>LSMinimumSystemVersion</key><string>${MIN_OS}</string>
 </dict>
 </plist>
 PLIST

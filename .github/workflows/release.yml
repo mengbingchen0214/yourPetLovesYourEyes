@@ -81,10 +81,10 @@ jobs:
             A menubar pet reminding you to rest your eyes every 20 minutes.
 
             Downloads:
-            - `EyePet-x86_64.zip` — macOS Intel, **15+** (compiled -target x86_64-apple-macosx15.0
-              on GitHub's `macos-13` runner; LSMinimumSystemVersion=15.0)
-            - `EyePet-arm64.zip` — macOS Apple Silicon, **latest** (compiled on GitHub `macos-latest`,
-              no floor — uses the runner's own SDK version)
+            - `EyePet-x86_64.zip` — macOS Intel, **15+** (-target x86_64-apple-macosx15.0,
+              LSMinimumSystemVersion=15.0, built on GitHub `macos-13` runner)
+            - `EyePet-arm64.zip` — macOS Apple Silicon, **26+** (-target aarch64-apple-macosx26.0,
+              LSMinimumSystemVersion=26.0, built on GitHub `macos-latest`)
 
             Features: tray + pet window + rest overlay, 20/20/20 cycle, custom
             pet image, speech bubble, donation dialog, LSUIElement (no Dock).
