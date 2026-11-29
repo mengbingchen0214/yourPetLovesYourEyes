@@ -166,36 +166,32 @@ pub(crate) fn pet_level() -> WindowLevel {
 /// The scrim itself is the same grey the Electron overlay uses:
 /// `rgba(128, 128, 128, 0.55)` (`web/overlay.html:7-10`).
 ///
-/// # The overlay has no title bar
+/// # The overlay is hidden with `visible`, not by an empty content
 ///
-/// plushie's renderer forgets a window's decoration state when the window
-/// opens: `Message::WindowOpened` re-inserts it with a default of "decorated".
-/// On the first *change* to any window property the renderer sends an update
-/// carrying every property, sees `decorations: false` disagree with its
-/// remembered `true`, and toggles a title bar on.
+/// The window is in the view list for the app's whole life, but `visible`
+/// follows the rest phase. plushie maps `visible: false` to
+/// `window::Mode::Hidden`, which really hides the window (measured: 0x0 and
+/// off-screen while the pet works) instead of leaving a full-screen
+/// always-on-top pane over the desktop. When the rest phase arrives the
+/// same window becomes visible at 1280x800, with no title bar.
 ///
-/// So the overlay's properties must never change. That is why there is no
-/// `.visible(...)` here: visibility is a window property, and toggling it
-/// would be enough to grow the title bar. The window stays open and its
-/// content is empty when the pet is working -- see
-/// [`crate::app::overlay_view::overlay_view`]. The scrim drawn in that content
-/// is what appears during the rest phase; the window itself never changes.
+/// An earlier version kept this window permanently visible with empty
+/// content, to avoid changing a property. That was wrong: it put a
+/// full-screen layer-3 window on the desktop from launch, which buried
+/// the pet and swallowed the screen. Measured again with `visible` wired
+/// up: toggling it does **not** grow a title bar, so there is no need for
+/// that workaround.
 ///
-/// # The overlay is always there
+/// # The window stays in the list even while hidden
 ///
-/// The window is created when the app starts and stays open for its whole
-/// life. It is not created and closed each time the rest phase comes and
-/// goes, and it is not shown and hidden with `visible` either -- changing
-/// that property is what grows the title bar. Its content is what changes.
-///
-/// The reason is the window ids. plushie puts more than one window in a
-/// synthetic container and prefixes their ids with it, so with only the
-/// pet window the id is `pet`, and with the overlay as well it is
-/// `root/pet`. A window whose id changes is a window that is closed and
-/// opened again, and a window that is opened again lands in the middle of
-/// the screen. Keeping the number of windows the same keeps the ids the
-/// same -- and the pet must not be moved when the rest phase starts
-/// (SPEC 2.1).
+/// plushie puts more than one window in a synthetic container and prefixes
+/// their ids with it: with only the pet the id is `pet`, with the overlay
+/// present it is `root/pet`. A changed id means the window is closed and
+/// opened again, and a reopened window lands in the middle of the screen.
+/// Keeping the window in the list at all times -- hidden rather than
+/// removed -- keeps those ids stable, so the pet is never rebuilt or moved
+/// when the rest phase starts (SPEC 2.1). Hiding a window is not the same
+/// as taking it out of the view.
 /// The overlay's size, in logical pixels.
 ///
 /// READS: the primary display's size, if it was read at startup.
@@ -221,6 +217,7 @@ pub fn overlay_window(model: &EyePet) -> WindowBuilder {
         .decorations(false)
         .resizable(false)
         .level(WindowLevel::AlwaysOnTop)
+        .visible(model.view.overlay_visible)
 }
 
 #[cfg(test)]
