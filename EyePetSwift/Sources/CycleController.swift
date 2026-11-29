@@ -2,9 +2,10 @@ import Foundation
 
 /// The 20-20-20 rhythm: a long "work" phase, then a 20-second rest.
 ///
-/// A plain `Timer` on the main run loop is enough; there is no need for the
-/// clock abstraction the Rust version carried around, and no 1-second poll
-/// to discover a state change -- the timer IS the state change.
+/// Phase / remaining updates are pure logic in `advance(seconds:)` —
+/// headless tests drive that directly. A Timer on the main run loop calls
+/// it once a second in production; no clock abstraction is needed beyond
+/// that because the 1-second tick IS the domain clock.
 final class CycleController {
     enum Phase {
         case work
@@ -46,28 +47,55 @@ final class CycleController {
         fireTick()
     }
 
-    private func scheduleTimer() {
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.secondElapsed()
-        }
-    }
+    // MARK: - Pure advance (headless-testable domain logic)
 
-    private func secondElapsed() {
-        remaining -= 1
-        if remaining <= 0 {
-            switch phase {
-            case .work:
-                phase = .rest
-                remaining = restSeconds
-                onPhaseChange?(.rest)
-            case .rest:
-                phase = .work
-                remaining = workSeconds
-                onPhaseChange?(.work)
+    /// Advance the countdown by `seconds`. When `remaining` hits zero we
+    /// flip phase and reset to the other phase's duration. Calls
+    /// `onPhaseChange` exactly once per flip (never per-second per phase).
+    ///
+    /// Production uses `advance(seconds: 1)` once a second from a Timer.
+    /// Headless tests may jump forward by arbitrary seconds to exercise
+    /// the phase-flip boundaries without waiting.
+    ///
+    /// Returns the phase transitions that happened during this call
+    /// (empty when no flip occurred).
+    @discardableResult
+    func advance(seconds: Int) -> [Phase] {
+        guard !isPaused, seconds > 0 else {
+            fireTick()
+            return []
+        }
+        var flips: [Phase] = []
+        var delta = seconds
+        while delta > 0 {
+            if remaining > delta {
+                remaining -= delta
+                delta = 0
+            } else {
+                delta -= remaining
+                switch phase {
+                case .work:
+                    phase = .rest
+                    remaining = restSeconds
+                case .rest:
+                    phase = .work
+                    remaining = workSeconds
+                }
+                flips.append(phase)
+                onPhaseChange?(phase)
             }
         }
         fireTick()
+        return flips
+    }
+
+    // MARK: - Timer glue (production only)
+
+    private func scheduleTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.advance(seconds: 1)
+        }
     }
 
     private func fireTick() {
