@@ -5,12 +5,23 @@
 # Every invocation MUST produce a concrete -target (Swift rejects a target
 # with no deployment version).
 #
+# TWO version numbers, both required:
+#
+#   COMPILE_TARGET   ← swiftc -target (runner's SDK must support this)
+#   PLIST_MIN_OS     ← Info.plist LSMinimumSystemVersion (what we gate on)
+#
+# On Intel we have a macos-13 runner but want to gate on macOS 15+.  So we
+# COMPILE_TARGET=13.0 (runner can do this) but PLIST_MIN_OS=15.0 (old
+# machines refuse to launch the .app even though the binary would run).
+# This is the standard Apple trick for "compiler floor ≠ runtime floor".
+#
 # Usage:
-#   bash build.sh intel          # x86_64,  target x86_64-apple-macosx15.0
-#   bash build.sh intel 14.5     # x86_64,  override min OS
-#   bash build.sh arm64          # aarch64, target aarch64-apple-macosx26.0
-#   bash build.sh arm64 25.0     # aarch64, override min OS
-#   bash build.sh auto           # default host arch + runner/Swift-implied OS
+#   bash build.sh intel            # compile target 13.0, plist gate 15.0
+#   bash build.sh arm64            # compile target 26.0, plist gate 26.0
+#   bash build.sh auto             # host arch, SDK default
+#
+# Override:
+#   bash build.sh intel 13.0 15.0  # intel, compile 13, gate 15
 
 set -euo pipefail
 
@@ -20,10 +31,10 @@ OUT="$ROOT/EyePetSwift/build/EyePetSwift.app"
 ASSETS="$ROOT/assets"
 
 ARCH_ARG="${1:-auto}"
-MIN_OS_ARG="${2:-}"
+COMPILE_TARGET_OS="${2:-}"
+PLIST_MIN_OS_OVERRIDE="${3:-}"
 
 # ── Version from env or git (falls back to 4.0.0) ────────────────────
-# CI can override via GITHUB_REF_NAME when this is a tag push, e.g. "v4.0.4".
 FULL_VERSION="${EYEPET_VERSION:-}"
 if [ -z "$FULL_VERSION" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
   FULL_VERSION="$GITHUB_REF_NAME"
@@ -31,27 +42,29 @@ fi
 if [ -z "$FULL_VERSION" ] && command -v git >/dev/null 2>&1; then
   FULL_VERSION="$(git describe --tags --always 2>/dev/null || echo unknown)"
 fi
-# Strip leading "v" from git tags.
 APP_VERSION="${FULL_VERSION#v}"
 if [ "$APP_VERSION" = "unknown" ] || [ -z "$APP_VERSION" ]; then
   APP_VERSION="4.0.0"
 fi
 
-# ── Resolve arch + default min OS ─────────────────────────────────────
+# ── Resolve arch + defaults ────────────────────────────────────────────
 case "$ARCH_ARG" in
   intel|x86_64)
     ARCH="x86_64"
-    DEFAULT_MIN_OS="15.0"
+    # macos-13 runner (last Intel) has macOS 13 SDK.  We need runtime gate 15+.
+    DEFAULT_COMPILE="13.0"
+    DEFAULT_PLIST="15.0"
     ;;
   arm64|aarch64|apple-silicon)
     ARCH="aarch64"
-    # arm64 built on macos-latest runner — target macOS 26 per user spec.
-    DEFAULT_MIN_OS="26.0"
+    # macos-latest runner (currently macOS 26).  Both target and gate = 26.
+    DEFAULT_COMPILE="26.0"
+    DEFAULT_PLIST="26.0"
     ;;
   auto|"")
     ARCH="$(uname -m | sed 's/x86_64/x86_64/; s/arm64/aarch64/')"
-    # Swift's own default for the host SDK.
-    DEFAULT_MIN_OS="$(swiftc -target "$ARCH-apple-macosx" -version 2>&1 | sed -n 's/.*Target: .*macosx\([0-9.]*\).*/\1/p')"
+    DEFAULT_COMPILE="$(swiftc -target "$ARCH-apple-macosx" -version 2>&1 | sed -n 's/.*Target: .*macosx\([0-9.]*\).*/\1/p')"
+    DEFAULT_PLIST="$DEFAULT_COMPILE"
     ;;
   *)
     echo "Unknown arch: $ARCH_ARG  (use: intel | arm64 | auto)" >&2
@@ -59,10 +72,12 @@ case "$ARCH_ARG" in
     ;;
 esac
 
-MIN_OS="${MIN_OS_ARG:-$DEFAULT_MIN_OS}"
-TARGET="${ARCH}-apple-macosx${MIN_OS}"
+COMPILE_OS="${COMPILE_TARGET_OS:-$DEFAULT_COMPILE}"
+PLIST_OS="${PLIST_MIN_OS_OVERRIDE:-$DEFAULT_PLIST}"
+TARGET="${ARCH}-apple-macosx${COMPILE_OS}"
 
-echo "==> arch=$ARCH  min-macOS=$MIN_OS  target=$TARGET"
+echo "==> arch=$ARCH  compile-target=$COMPILE_OS  plist-min=$PLIST_OS"
+echo "==> swiftc -target $TARGET  (compile floor ≤ runner SDK;  plist gate = user requirement)"
 
 rm -rf "$ROOT/EyePetSwift/build"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
@@ -94,7 +109,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>EyePetSwift</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSUIElement</key><true/>
-    <key>LSMinimumSystemVersion</key><string>${MIN_OS}</string>
+    <key>LSMinimumSystemVersion</key><string>${PLIST_OS}</string>
 </dict>
 </plist>
 PLIST
@@ -104,4 +119,5 @@ echo "==> ad-hoc signing"
 codesign --force --deep --sign - "$OUT" 2>/dev/null || echo "(signing skipped)"
 
 echo "==> built: $OUT"
-echo "    target=$TARGET  LSMinimumSystemVersion=$MIN_OS"
+echo "    swiftc -target $TARGET"
+echo "    Info.plist LSMinimumSystemVersion=$PLIST_OS"
