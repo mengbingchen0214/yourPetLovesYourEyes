@@ -11,10 +11,10 @@ permissions:
   contents: write
 
 jobs:
-  # ── Intel (x86_64): macOS 14 runner ──────────────────────────────────
+  # ── Intel (x86_64): macos-13 is the last Intel runner GitHub provides ──
   build-macos-intel:
     name: build-macos-intel
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v5
       - name: Build .app (x86_64, macOS 14+)
