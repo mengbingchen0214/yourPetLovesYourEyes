@@ -2,96 +2,77 @@ name: Build & Release EyePet
 
 on:
   push:
-    branches: [main, develop, rust-review]
-    tags:
-      - "v*"
-  workflow_dispatch:
+    # Tag pushes → full release workflow (build both arches + publish Release).
+    tags: ["v*"]
+    # Branch pushes → smoke test only (build both arches, no Release).
+    branches: ["main"]
 
-# Default GITHUB_TOKEN is read-only; writing a Release needs contents:write.
 permissions:
   contents: write
 
 jobs:
-  # ────────── macOS x86_64 (Intel, native runner) ──────────
-  build-macos-x86_64:
-    runs-on: macos-15
+  # ── Intel (x86_64): macOS 14 runner ──────────────────────────────────
+  build-macos-intel:
+    name: build-macos-intel
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          target: x86_64-apple-darwin
-      - name: Build release
-        run: cargo build --release --target x86_64-apple-darwin
-      - name: Assemble .app bundle
-        run: |
-          APP=dist/EyePet.app
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets"
-          cp build/Info.plist "$APP/Contents/"
-          cp target/x86_64-apple-darwin/release/eyepet "$APP/Contents/MacOS/"
-          cp -r assets/* "$APP/Contents/Resources/assets/"
-          cp build/icon.icns "$APP/Contents/Resources/Assets.carbon"
-          codesign --force --deep --sign - "$APP"
-          cd dist && zip -r EyePet-x86_64.zip EyePet.app -x "*.DS_Store"
-        shell: bash
+      - name: Build .app (x86_64, macOS 14+)
+        run: bash EyePetSwift/build.sh intel
       - uses: actions/upload-artifact@v5
         with:
-          name: EyePet-macos-x86_64
-          path: dist/EyePet-x86_64.zip
+          name: EyePet-macos-intel
+          path: EyePetSwift/build/EyePetSwift.app
 
-  # ────────── macOS arm64 (Apple Silicon, native runner) ──────────
+  # ── Apple Silicon (arm64): latest runner ─────────────────────────────
   build-macos-arm64:
+    name: build-macos-arm64
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          target: aarch64-apple-darwin
-      - name: Build release
-        run: cargo build --release --target aarch64-apple-darwin
-      - name: Assemble .app bundle
-        run: |
-          APP=dist/EyePet.app
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets"
-          cp build/Info.plist "$APP/Contents/"
-          cp target/aarch64-apple-darwin/release/eyepet "$APP/Contents/MacOS/"
-          cp -r assets/* "$APP/Contents/Resources/assets/"
-          cp build/icon.icns "$APP/Contents/Resources/Assets.carbon"
-          codesign --force --deep --sign - "$APP"
-          cd dist && zip -r EyePet-arm64.zip EyePet.app -x "*.DS_Store"
-        shell: bash
+      - name: Build .app (arm64, macOS 14+)
+        run: bash EyePetSwift/build.sh arm64
       - uses: actions/upload-artifact@v5
         with:
           name: EyePet-macos-arm64
-          path: dist/EyePet-arm64.zip
+          path: EyePetSwift/build/EyePetSwift.app
 
-  # ────────── Auto-create GitHub Release on tag push ──────────
+  # ── Pack both .apps + publish GitHub Release ─────────────────────────
   release:
-    needs: [build-macos-x86_64, build-macos-arm64]
+    name: release
+    needs: [build-macos-intel, build-macos-arm64]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
         with:
-          path: dist
-          merge-multiple: true
+          name: EyePet-macos-intel
+          path: dist-intel
+      - uses: actions/download-artifact@v5
+        with:
+          name: EyePet-macos-arm64
+          path: dist-arm64
+
+      - name: Zip both bundles
+        run: |
+          cd dist-intel && zip -r ../EyePet-x86_64.zip EyePetSwift.app
+          cd ../dist-arm64 && zip -r ../EyePet-arm64.zip EyePetSwift.app
+          cd .. && ls -la *.zip
+
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/EyePet-x86_64.zip
-            dist/EyePet-arm64.zip
+            EyePet-x86_64.zip
+            EyePet-arm64.zip
+          generate_release_notes: true
           body: |
-            **EyePet ${{ github.ref_name }}** — Rust rewrite
+            **EyePet ${{ github.ref_name }}** — Swift AppKit
 
-            Desktop pet app reminding you to rest every 20 minutes (20-20-20 rule).
+            A menubar pet reminding you to rest your eyes every 20 minutes.
 
-            **Downloads**
-            - `EyePet-x86_64.zip` — macOS Intel, 15+ (native-built on GitHub `macos-15`)
-            - `EyePet-arm64.zip` — macOS Apple Silicon, latest (native-built on GitHub `macos-latest`)
+            Downloads:
+            - `EyePet-x86_64.zip` — macOS Intel, 14+ (built on GitHub `macos-14`)
+            - `EyePet-arm64.zip` — macOS Apple Silicon, 14+ (built on GitHub `macos-latest`)
 
-            Windows / Linux: not supported yet (macOS-specific objc2 APIs).
-            Community PRs welcome if anyone wants to port.
-
-            **Features**
-            - Tray + pet window + 20/20/20 cycle
-            - Drag, pause, custom pet images, speech bubble on double-click
-            - No Dock icon (LSUIElement)
+            Features: tray + pet window + rest overlay, 20/20/20 cycle, custom
+            pet image, speech bubble, donation dialog, LSUIElement (no Dock).
