@@ -372,6 +372,24 @@ EyePetSwift/
 - 发现方式：`swiftc -warnings-as-errors` 报 `unused parameter` — 发现 `CycleController.startTimer()` 的一个参数只有签名，没有 body 读取
 - 教训：Swift 版和 Rust 版一样 — 不要 rename 成 `_param`，那是唯一暴露 AI 捏造类型的信号
 
+### M4 — Swift GDLTDD 对 AI 特别友好（用户洞察，2026-11-29）
+
+观察：如果 AI 按这份 skill 做 Swift 项目，会比 Rust/Gleam 项目进步快得多。原因：Swift 编译器检查的错误模式，正好是 AI 写 Swift 代码最容易犯的错：
+
+| AI 常犯的错 | Swift GDLTDD 怎么抓 | Rust/Gleam 能抓吗 |
+|------------|-------------------|-------------------|
+| 漏写方法 / 漏实现 | `protocol` conformance error 直接列清单 | Rust 要额外 `-W clippy::todo`；Gleam 完全抓不到 |
+| AppKit 调用不在主线程 | `@MainActor` 编译器拒绝 | Rust 只能 doc 里写（`Send/Sync` 和主线程不是一回事） |
+| Timer closure 循环引用 | GDLTDD §三 §3 明确要求 `[weak self]` | Rust 不会让你这么写（Arc<Weak> 是另一套） |
+| `import AppKit` 混进 domain | test.sh `swiftc` 编译直接崩 | Rust `cargo test` 会过；Gleam 没 GUI 所以没这问题 |
+| 签名和设计漂移 | 空 shape 测试编译失败 | 都有，但 Swift protocol 让签名是第一公民 |
+| `///` 空话（"does X"） | 三问题强制引用来源 | 都有 |
+| `unused variable` 参数 AI 瞎造了一个 | `swiftc` warning 就是信号 | 都有 |
+
+Swift 独有的四个编译器强制工具：**protocol（skeleton gap）+ @MainActor（线程安全）+ #if DEBUG（编译期开关）+ weak/unowned（内存安全）**。这四个加起来覆盖 AI 写 AppKit 代码时约 80% 的常见错误，而且全是编译器拒绝，不是靠纪律。
+
+→ 这个洞察本身应该指导未来 skill 设计：**skill 的规则应该尽量映射到编译器能检查的东西，而不是纯文本纪律**。Rust skill 里的 `clippy::todo` 和 `missing_docs` 也是这个思路，但 Swift 在 AppKit 领域有更多可以编译器化的规则。
+
 ---
 
 *本文档 = Swift 版 GDLTDD 权威。所有新增 domain 逻辑必须遵守 §七 的流程。*
