@@ -57,14 +57,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotKey.activate()
         hotKey.register()
-
-        DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("EyePetTestToggleOverlay"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.overlay.toggle()
-        }
     }
 
     private func buildMenu() -> NSMenu {
@@ -98,9 +90,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "☕ 支持开发者", action: #selector(showDonation), keyEquivalent: "")
-            .target = self
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "测试遮罩", action: #selector(toggleOverlay), keyEquivalent: "")
             .target = self
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "退出", action: #selector(quit), keyEquivalent: "q")
@@ -196,10 +185,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(soundEnabled, forKey: Key.soundEnabled)
         soundMenuItem?.title = soundTitle
         if soundEnabled { playRestSound() }
-    }
-
-    @objc private func toggleOverlay() {
-        overlay.toggle()
     }
 
     @objc private func pickSleepImage() {

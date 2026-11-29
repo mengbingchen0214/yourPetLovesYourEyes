@@ -34,9 +34,11 @@ final class OverlayWindow {
         visible = false
     }
 
-    func toggle() {
-        visible ? hide() : show()
-    }
+    // Development helper — expose the show/hide toggle for ad-hoc testing
+    // (test menu item + DistributedNotificationCenter observer were both
+    // removed from the production AppDelegate; leave this method in place
+    // for clarity of the internal state model).
+    // func toggle() { visible ? hide() : show() }
 
     /// The greeting sits under the "rest your eyes" line (owner's choice:
     /// no blocking start screen, no button, just a gentle message).
