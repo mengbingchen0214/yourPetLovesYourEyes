@@ -106,25 +106,23 @@ pub const PLACEMENT_HEIGHT: f32 = 200.0;
 /// `Command::move_window` once the window has opened -- see
 /// [`crate::app::EyePet::on_window_opened`].
 ///
-/// # The pet steps aside when a dialog is open
+/// # The pet is always on top, even while a dialog is open
 ///
-/// The pet stays on top of everything, so that it is never buried under
-/// another app's window. A dialog has to be above the pet, though, or it
-/// would open behind it -- the update dialog opens by itself on launch,
-/// while the pet is already on screen.
+/// The pet must never be buried -- not under another app's window, and
+/// certainly not under the full-screen rest overlay. The overlay is
+/// `AlwaysOnTop` and covers the whole display; if the pet is ever dropped
+/// to `Normal` it disappears behind that overlay and cannot be reached.
 ///
-/// plushie has no parent-and-child relationship between windows, so the
-/// Electron version's trick cannot be copied: there, the dialog is made
-/// with `parent: win` (`main.js:214`), and a child window floats above
-/// its parent. Here the pet drops to the ordinary level while a dialog
-/// is open, and comes back up when the dialog goes.
+/// Dialogs are `AlwaysOnTop` too, so they sit at the same level as the pet.
+/// A window created later is above one created earlier at the same level,
+/// and dialogs are opened after the pet, so they still appear on top.
+///
+/// The level therefore must **not** depend on `model.dialog`. Changing it
+/// would change a window property, which sends an update -- and the
+/// renderer's decoration bug (see [`overlay_window`]) would add a title bar
+/// to the pet on that update. A constant level also keeps the pet visible
+/// when the update dialog opens by itself on launch.
 pub fn pet_window(model: &EyePet) -> WindowBuilder {
-    let level = if model.dialog.is_some() {
-        WindowLevel::Normal
-    } else {
-        WindowLevel::AlwaysOnTop
-    };
-
     window(PET_WINDOW_ID)
         .title("护眼Pet - 眺眺蛙")
         .width(PET_WIDTH)
@@ -134,8 +132,17 @@ pub fn pet_window(model: &EyePet) -> WindowBuilder {
         .resizable(false)
         .closeable(false)
         .minimizable(false)
-        .level(level)
+        .level(pet_level())
         .visible(model.view.pet_visible)
+}
+
+/// The pet's window level, always.
+///
+/// A pure function so the "never step aside" rule is testable without a
+/// window server. It deliberately takes no argument: there is no state in
+/// which the pet should leave the top level.
+pub(crate) fn pet_level() -> WindowLevel {
+    WindowLevel::AlwaysOnTop
 }
 
 /// The rest overlay: a full-screen grey scrim over the display.
@@ -238,5 +245,13 @@ mod tests {
     fn the_fallback_covers_a_large_display() {
         let (width, height) = overlay_size(None);
         assert!(width >= 1920.0 && height >= 1080.0);
+    }
+
+    /// The pet must never leave the top level. Dropping it to Normal while
+    /// a dialog is open put it behind the full-screen overlay, where it
+    /// vanished and could not be dragged back.
+    #[test]
+    fn the_pet_is_always_on_top() {
+        assert!(matches!(pet_level(), WindowLevel::AlwaysOnTop));
     }
 }
