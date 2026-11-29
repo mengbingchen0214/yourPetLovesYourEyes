@@ -22,10 +22,14 @@ final class PetWindow {
 
     init() {
         let size = NSSize(width: 200, height: 260)
-        let workImage = NSImage(named: NSImage.Name("angel"))
-            ?? NSImage(systemSymbolName: "cat", accessibilityDescription: "pet")
-            ?? NSImage()
-        let restImage = NSImage(named: NSImage.Name("angel-wakeup")) ?? workImage
+        let workImage = PetWindow.loadImage(
+            customKey: PetConfig.sleepImageKey,
+            resource: "angel"
+        ) ?? NSImage(systemSymbolName: "cat", accessibilityDescription: "pet") ?? NSImage()
+        let restImage = PetWindow.loadImage(
+            customKey: PetConfig.restImageKey,
+            resource: "angel-wakeup"
+        ) ?? workImage
 
         let view = PetView(
             image: workImage,
@@ -83,6 +87,25 @@ final class PetWindow {
         petView.setResting(resting)
     }
 
+    /// Use a user-chosen image, falling back to the bundled resource.
+    private static func loadImage(customKey: String, resource: String) -> NSImage? {
+        if let path = UserDefaults.standard.string(forKey: customKey),
+           let image = NSImage(contentsOfFile: path) {
+            return image
+        }
+        return NSImage(named: NSImage.Name(resource))
+    }
+
+    /// Hot-swap the two pet images after the user picks new ones.
+    func reloadImages() {
+        let work = PetWindow.loadImage(customKey: PetConfig.sleepImageKey, resource: "angel")
+            ?? NSImage(systemSymbolName: "cat", accessibilityDescription: "pet")
+            ?? NSImage()
+        let rest = PetWindow.loadImage(customKey: PetConfig.restImageKey, resource: "angel-wakeup")
+            ?? work
+        petView.setImages(work: work, rest: rest)
+    }
+
     @objc private func windowMoved() {
         // Remember where the user left the pet, so a restart keeps it there.
         let origin = NSStringFromPoint(window.frame.origin)
@@ -98,8 +121,9 @@ final class PetWindow {
 /// stops.
 private final class PetView: NSView {
     private let imageView: PetImageView
-    private let workImage: NSImage
-    private let restImage: NSImage
+    private var workImage: NSImage
+    private var restImage: NSImage
+    private var isResting = false
     private var grabOffset: NSPoint?
 
     init(image: NSImage, restImage: NSImage, frame: NSRect) {
@@ -125,7 +149,14 @@ private final class PetView: NSView {
     }
 
     func setResting(_ resting: Bool) {
+        isResting = resting
         imageView.image = resting ? restImage : workImage
+    }
+
+    func setImages(work: NSImage, rest: NSImage) {
+        workImage = work
+        restImage = rest
+        imageView.image = isResting ? rest : work
     }
 
     override func mouseDown(with event: NSEvent) {
