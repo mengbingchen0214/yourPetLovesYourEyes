@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The countdown lives beside the menu bar icon, always visible without
     /// opening the menu -- same as Electron `tray.setTitle` / `setToolTip`.
     /// All text comes from the headless-tested `CountdownText` pure functions.
-    private func updateMenuTitle(remaining: Int, phase: CycleController.Phase) {
+    private func updateMenuTitle(remaining: Int, phase: CyclePhase) {
         let textPhase: CountdownText.Phase = (phase == .rest) ? .rest : .work
         let compact = CountdownText.compact(
             phase: textPhase,

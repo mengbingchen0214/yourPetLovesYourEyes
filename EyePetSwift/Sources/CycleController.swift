@@ -1,26 +1,65 @@
 import Foundation
 
-/// The 20-20-20 rhythm: a long "work" phase, then a 20-second rest.
+/// Port of Electron `web/lib/cycle.js`. The 20-20-20 rhythm: a long
+/// "work" phase, then a 20-second rest.
+enum CyclePhase {
+    case work
+    case rest
+}
+
+/// GDLTDD skeleton — the pure contract for anything that drives a
+/// work/rest cycle. Conforming to this protocol IS agreeing to the
+/// design; the compiler lists every missing member.
+///
+/// `Timer`-driven production uses `CycleController`; headless tests may
+/// use a future `MockCycleController` that records phase transitions
+/// without sleeping.
+protocol CycleControlling {
+    // MARK: - Observable state
+
+    /// Current phase (work / rest).
+    var phase: CyclePhase { get }
+    /// Seconds remaining in the current phase.
+    var remaining: Int { get }
+    /// True when the cycle is paused.
+    var isPaused: Bool { get }
+
+    // MARK: - Callbacks (injected by the owner, e.g. AppDelegate)
+
+    /// Fires on every phase flip, with the new phase.
+    var onPhaseChange: ((CyclePhase) -> Void)? { get set }
+    /// Fires roughly once a second so the menu can show a countdown.
+    var onTick: ((Int, CyclePhase) -> Void)? { get set }
+
+    // MARK: - Commands
+
+    /// Start the internal timer loop on the main run loop.
+    func start()
+    /// Pauses if running, resumes if paused.
+    func togglePause()
+    /// Advance the countdown by `seconds`. Returns every phase that
+    /// flipped during the call (empty when no flip). Production calls
+    /// `advance(seconds: 1)` once a second; headless tests jump forward
+    /// by arbitrary amounts to hit phase boundaries without waiting.
+    @discardableResult
+    func advance(seconds: Int) -> [CyclePhase]
+}
+
+/// The Timer-driven production implementation of `CycleControlling`.
 ///
 /// Phase / remaining updates are pure logic in `advance(seconds:)` —
 /// headless tests drive that directly. A Timer on the main run loop calls
 /// it once a second in production; no clock abstraction is needed beyond
 /// that because the 1-second tick IS the domain clock.
-final class CycleController {
-    enum Phase {
-        case work
-        case rest
-    }
+final class CycleController: CycleControlling {
 
-    private(set) var phase: Phase = .work
+    private(set) var phase: CyclePhase = .work
     private(set) var remaining: Int
     private(set) var isPaused = false
     private var timer: Timer?
 
-    /// Called when the phase flips, with the new phase.
-    var onPhaseChange: ((Phase) -> Void)?
-    /// Called roughly once a second so the menu can show a countdown.
-    var onTick: ((Int, Phase) -> Void)?
+    var onPhaseChange: ((CyclePhase) -> Void)?
+    var onTick: ((Int, CyclePhase) -> Void)?
 
     private let workSeconds: Int
     private let restSeconds: Int
@@ -52,20 +91,13 @@ final class CycleController {
     /// Advance the countdown by `seconds`. When `remaining` hits zero we
     /// flip phase and reset to the other phase's duration. Calls
     /// `onPhaseChange` exactly once per flip (never per-second per phase).
-    ///
-    /// Production uses `advance(seconds: 1)` once a second from a Timer.
-    /// Headless tests may jump forward by arbitrary seconds to exercise
-    /// the phase-flip boundaries without waiting.
-    ///
-    /// Returns the phase transitions that happened during this call
-    /// (empty when no flip occurred).
     @discardableResult
-    func advance(seconds: Int) -> [Phase] {
+    func advance(seconds: Int) -> [CyclePhase] {
         guard !isPaused, seconds > 0 else {
             fireTick()
             return []
         }
-        var flips: [Phase] = []
+        var flips: [CyclePhase] = []
         var delta = seconds
         while delta > 0 {
             if remaining > delta {
