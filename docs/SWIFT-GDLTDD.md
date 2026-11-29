@@ -85,7 +85,56 @@ final class CycleController {
 }
 ```
 
-### §2. `weak` / `unowned` — 语言级循环引用
+### §2. `protocol` 作为 skeleton / contract — **Swift 独有，比 Rust/Gleam 更干净**
+
+GDLTDD 的 skeleton 阶段（类型先行）在 Swift 里有一个 Rust 和 Gleam 都做不到的选项：**直接写 protocol** 而不是写 struct/class + `todo!()` body。
+
+```swift
+/// GDLTDD skeleton — 先只写 protocol（纯契约，零 body）
+protocol CycleControlling {
+    /// Advances the cycle by N seconds. Returns true iff phase flipped.
+    @discardableResult
+    func advance(seconds: TimeInterval) -> Bool
+
+    /// Current phase (work / rest).
+    var phase: CyclePhase { get }
+
+    /// Starts the internal timer loop on the main run loop.
+    func start()
+
+    /// Pauses / resumes; returns true iff state is now paused.
+    func togglePause() -> Bool
+}
+```
+
+对比：
+
+| 特性 | Rust (`todo!()` body) | Gleam (empty body) | Swift `protocol` |
+|------|----------------------|--------------------|------------------|
+| 零 body | ✅（但 `todo!()` 是 panic） | ✅ | ✅（**根本没有 body 的概念**） |
+| 编译器 gap 列表 | ❌ 要额外 `-W clippy::todo` | ❌ 无 | ✅ **编译器直接报** "Type X does not conform to protocol CycleControlling"，每个漏实现的成员都列出来 |
+| 运行时行为 | 💥 崩 | ✅ 安全（Nil / 空值） | ✅ 安全（protocol 本身不会被实例化） |
+| 表达 contract | ⚠️ body 里写 `todo!()` 有点丑 | ⚠️ empty body 容易被误认为已实现 | ✅ **就是 contract 本身**，没有歧义 |
+| 方便 mock / test | ❌ 手写 fake struct | ❌ 手写 fake type | ✅ 直接 `struct MockCycleController: CycleControlling` 编译器帮你列要实现什么 |
+
+**Swift 版 GDLTDD 规则**：domain 层每个对外暴露的类型（`CycleController`、未来的 `PetWindowManaging`、`ClockProviding` 等），**先写 protocol，再写 conforming class/struct**。protocol 就是 skeleton，conformance 的 compiler error 就是 gap 列表。
+
+**反面**：不要为了协议而协议。纯数据类型（`enum CountdownText`、`enum PetConfig`）不需要 protocol — 它们本身就是值，没有行为需要 mock。protocol 只给**有副作用**或**需要替换**的类型用（Timer 驱动、Window 管理、Clock 时间源）。
+
+**我们项目里的落地**：
+```
+CycleControlling ← protocol（未来提取）
+└── CycleController: CycleControlling   （Timer 驱动的真实实现）
+└── MockCycleController: CycleControlling（headless test 里的 fake）
+
+ClockProviding ← protocol
+└── SystemClock: ClockProviding （生产用 Date()）
+└── FixedClock: ClockProviding （headless test 用固定时间）
+```
+
+Rust skill 里的 Clock trait + FixedClock 是同一个思路，但 trait 在 Rust 里需要 `dyn Trait` / `impl Trait` 来擦除类型，比 Swift `protocol` 稍微重一点。Swift protocol 天生就是设计 contract，表达力相同但语法更轻。
+
+### §3. `weak` / `unowned` — 语言级循环引用
 
 Rust 用 `Rc<Weak<>>`，Gleam 不需要（GC + immutable value）。Swift 用 `weak` / `unowned`。
 
@@ -93,7 +142,7 @@ Rust 用 `Rc<Weak<>>`，Gleam 不需要（GC + immutable value）。Swift 用 `w
 
 **Swift 版 GDLTDD 规则**：closure 捕获 self 时必须写 `[weak self]` 或 `[unowned self]`，除非你确定 closure 生命周期短于 self（比如 Timer closure 持有 self 会导致 self 永不释放，必须 `[weak self]`）。
 
-### §3. Actor 模型
+### §4. Actor 模型
 
 Swift 5.5+ 有 `actor` — 语言级并发隔离。`CycleController` 如果变成 actor：
 
@@ -107,7 +156,7 @@ actor CycleController {
 
 **但注意**：Actor 方法默认是 `async`，调用者必须 await。这会让 headless test 和 Timer 回调都要加 await。对于我们的 use case（单主线程 Timer 驱动），`@MainActor class` 已经足够，actor 反而更重。记录这个选项留给未来需要多线程时用。
 
-### §4. `#if DEBUG` — 编译期区分
+### §5. `#if DEBUG` — 编译期区分
 
 Rust 有 `cfg(debug_assertions)`，Swift 有 `#if DEBUG`（Debug build 默认定义）+ `assert()`。
 
@@ -124,7 +173,7 @@ Rust 有 `cfg(debug_assertions)`，Swift 有 `#if DEBUG`（Debug build 默认定
 
 Rust skill 里没这条因为 Rust 没有完全等价的 "Debug build 默认定义" — Rust 要 `cfg!(debug_assertions)` 或手动 `cfg(feature = "dev")`。Swift 的 `#if DEBUG` 更自然。
 
-### §5. `swiftc -target` 直接 headless 测试
+### §6. `swiftc -target` 直接 headless 测试
 
 Rust 要 `cargo test`，Gleam 要 `gleam test`。Swift 可以一条命令编纯 Foundation 文件：
 
