@@ -201,7 +201,7 @@ The tray item checks GitHub Releases on launch (once every 24 hours) and on
 demand; the update dialog shows the version and size, downloads the matching
 `.app` zip to `~/Library/Caches/EyePet/`, extracts it, opens the new app and
 re-launches. Both architectures are built natively in CI and attached to the
-release as `EyePet-macos-x86_64.zip` and `EyePet-arm64.zip`. See
+release as `EyePet-x86_64.zip` and `EyePet-arm64.zip`. See
 [docs/SPEC.md](docs/SPEC.md) §2.6 and §4.2.
 
 ---
