@@ -224,7 +224,7 @@ eye-pet/
 │   │   ├── dialog.rs        ← 问候 / 捐赠 / 更新对话框
 │   │   ├── effects.rs       ← CycleEffect → Command 翻译
 │   │   ├── display.rs       ← 主显示器尺寸（CGDisplayBounds）
-│   │   ├── window.rs        ← 窗口规格（普通标题栏窗口 + 常驻遮罩 + AlwaysOnTop）
+│   │   ├── window.rs        ← 窗口规格（普通标题栏宠物窗口 + 常驻无边框遮罩 + AlwaysOnTop）
 │   │   ├── paths.rs         ← 资源加载顺序 + config dir 路径
 │   │   └── images.rs        ← ImageSlot 枚举 + PNG 解码
 │   └── tray/                ← macOS 菜单 bar item（NSStatusItem）

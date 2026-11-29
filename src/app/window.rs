@@ -30,20 +30,6 @@ pub const PET_WIDTH: f32 = 200.0;
 /// The Electron window is 200 by 260 (`main.js:71-72`).
 pub const PET_HEIGHT: f32 = 260.0;
 
-/// How far above the screen the overlay window's title bar is parked.
-///
-/// The overlay has a title bar on purpose: plushie's renderer remembers a
-/// window's decoration state incorrectly when the window opens, so a window
-/// created without a title bar gets one added on its first update. That would
-/// cover the top of the screen. With a title bar from the start the desired
-/// and remembered states agree and nothing ever toggles.
-///
-/// Moving the frame up by this much puts the title bar off screen. Any value
-/// larger than macOS's title bar height works; 64 comfortably covers the
-/// 32pt measured on macOS 15. The overlay's content is made this much taller
-/// to compensate, so it still covers the whole screen.
-pub const OVERLAY_TITLE_BAR_OFFSET: f32 = 64.0;
-
 /// The width the Electron version assumes when it places the pet.
 ///
 /// The window itself is 200 by 260, but the placement arithmetic uses
@@ -173,21 +159,20 @@ pub fn pet_window(model: &EyePet) -> WindowBuilder {
 /// The scrim itself is the same grey the Electron overlay uses:
 /// `rgba(128, 128, 128, 0.55)` (`web/overlay.html:7-10`).
 ///
-/// # The title bar lives above the screen
+/// # The overlay has no title bar
 ///
 /// plushie's renderer forgets a window's decoration state when the window
-/// opens: `Message::WindowOpened` re-inserts the window with a default state
-/// of "decorated", and the first prop update then toggles decorations back
-/// on. A window created with `decorations(false)` therefore grows a title bar
-/// later. On a full-screen scrim that title bar would cover the top of the
-/// screen.
+/// opens: `Message::WindowOpened` re-inserts it with a default of "decorated".
+/// On the first *change* to any window property the renderer sends an update
+/// carrying every property, sees `decorations: false` disagree with its
+/// remembered `true`, and toggles a title bar on.
 ///
-/// Creating the overlay **with** a title bar keeps the renderer's desired and
-/// remembered states the same, so no update ever toggles it. The frame is
-/// then moved up by [`OVERLAY_TITLE_BAR_OFFSET`], which puts the title bar
-/// entirely above the screen; the content is made that much taller so it
-/// still starts at y=0 and covers the display. See
-/// [`crate::app::EyePet::on_window_opened`].
+/// So the overlay's properties must never change. That is why there is no
+/// `.visible(...)` here: visibility is a window property, and toggling it
+/// would be enough to grow the title bar. The window stays open and its
+/// content is empty when the pet is working -- see
+/// [`crate::app::overlay_view::overlay_view`]. The scrim drawn in that content
+/// is what appears during the rest phase; the window itself never changes.
 ///
 /// # The overlay is always there
 ///
@@ -211,10 +196,9 @@ pub fn overlay_window(model: &EyePet) -> WindowBuilder {
     window(OVERLAY_WINDOW_ID)
         .title("护眼休息")
         .width(width)
-        .height(height + OVERLAY_TITLE_BAR_OFFSET)
+        .height(height)
         .transparent(true)
-        .decorations(true)
+        .decorations(false)
         .resizable(false)
         .level(WindowLevel::AlwaysOnTop)
-        .visible(model.view.overlay_visible)
 }

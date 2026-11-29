@@ -495,11 +495,8 @@ impl EyePet {
                 // the clicks meant for the desktop behind it. The Electron
                 // overlay does the same with `setIgnoreMouseEvents`
                 // (`web/lib/overlay-manager.js:43`).
-                // The title bar is above the screen, so the content -- and
-                // the scrim drawn in it -- starts at the top of the display.
-                // See window::OVERLAY_TITLE_BAR_OFFSET.
                 Command::batch([
-                    Command::move_window(window_id, 0.0, -window::OVERLAY_TITLE_BAR_OFFSET),
+                    Command::move_window(window_id, 0.0, 0.0),
                     Command::enable_mouse_passthrough(window_id),
                 ])
             }

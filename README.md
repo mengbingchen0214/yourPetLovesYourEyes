@@ -139,15 +139,17 @@ window opens in the middle of the screen — that was why the pet jumped to the
 centre when the rest phase started (SPEC 2.1 says it must not).
 
 The overlay window is therefore created at launch and kept in the view list
-for the whole life of the app; only its `visible` property changes. The ids
-stay the same, and the pet is never rebuilt or moved while the screen is
-covered.
+for the whole life of the app. Its properties never change — not even
+`visible`. The ids stay the same, and the pet is never rebuilt or moved while
+the screen is covered. What changes is the window's **content**: an empty
+container while the pet is working, and the scrim during the rest phase.
 
-The overlay is also **larger than the display**: plushie's renderer forgets a
-window's decoration state on open and adds a title bar on the first update, so
-the overlay is created with a title bar and placed with that title bar above
-the screen. The content is made taller by the same amount and still covers
-the display. It is thrown away 20 seconds later.
+This also keeps the overlay borderless. plushie's renderer forgets a window's
+decoration state on open, and the first change to any window property makes
+it send all properties in an update; it then sees `decorations: false`
+disagree with its remembered `true` and toggles a title bar on. With no
+property changes there is no update and no title bar. Measured: the overlay
+stays **1280×800 at (0,0), layer 3, no title bar** throughout.
 
 ### 4. The window's size and position properties are not what they look like
 
