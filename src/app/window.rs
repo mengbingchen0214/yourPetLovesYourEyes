@@ -12,7 +12,7 @@
 
 use plushie::prelude::*;
 
-use crate::app::EyePet;
+use crate::app::{EyePet, MonitorSize};
 
 /// The id of the pet window.
 pub const PET_WINDOW_ID: &str = "pet";
@@ -176,9 +176,10 @@ pub fn pet_window(model: &EyePet) -> WindowBuilder {
 ///
 /// # The overlay is always there
 ///
-/// The window is created when the app starts and is shown and hidden with
-/// its `visible` property, rather than being created and closed each time
-/// the rest phase comes and goes.
+/// The window is created when the app starts and stays open for its whole
+/// life. It is not created and closed each time the rest phase comes and
+/// goes, and it is not shown and hidden with `visible` either -- changing
+/// that property is what grows the title bar. Its content is what changes.
 ///
 /// The reason is the window ids. plushie puts more than one window in a
 /// synthetic container and prefixes their ids with it, so with only the
@@ -188,11 +189,23 @@ pub fn pet_window(model: &EyePet) -> WindowBuilder {
 /// the screen. Keeping the number of windows the same keeps the ids the
 /// same -- and the pet must not be moved when the rest phase starts
 /// (SPEC 2.1).
-pub fn overlay_window(model: &EyePet) -> WindowBuilder {
-    let (width, height) = model
-        .monitor
+/// The overlay's size, in logical pixels.
+///
+/// READS: the primary display's size, if it was read at startup.
+/// WRITES: nothing.
+///
+/// The display's size when it is known; a size big enough to cover any
+/// screen otherwise. This is called once, when the window is built. It
+/// must never be called again for an already-open window: a size change
+/// is a property change, and that would grow a title bar.
+pub(crate) fn overlay_size(monitor: Option<MonitorSize>) -> (f32, f32) {
+    monitor
         .map(|m| (m.width, m.height))
-        .unwrap_or((1920.0, 1080.0));
+        .unwrap_or((1920.0, 1080.0))
+}
+
+pub fn overlay_window(model: &EyePet) -> WindowBuilder {
+    let (width, height) = overlay_size(model.monitor);
     window(OVERLAY_WINDOW_ID)
         .title("护眼休息")
         .width(width)
@@ -201,4 +214,29 @@ pub fn overlay_window(model: &EyePet) -> WindowBuilder {
         .decorations(false)
         .resizable(false)
         .level(WindowLevel::AlwaysOnTop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The overlay covers exactly the display it was given.
+    #[test]
+    fn the_overlay_is_the_size_of_the_display() {
+        assert_eq!(
+            overlay_size(Some(MonitorSize {
+                width: 1280.0,
+                height: 800.0
+            })),
+            (1280.0, 800.0)
+        );
+    }
+
+    /// With no display to ask, the fallback is still big enough to cover
+    /// the screen. It is a named size, not a fabricated default.
+    #[test]
+    fn the_fallback_covers_a_large_display() {
+        let (width, height) = overlay_size(None);
+        assert!(width >= 1920.0 && height >= 1080.0);
+    }
 }

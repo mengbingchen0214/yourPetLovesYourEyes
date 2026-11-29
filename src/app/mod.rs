@@ -32,7 +32,7 @@
 //! quarter second of the pet coming to rest.
 //!
 //! **The pet is dragged by its title bar.** The pet window is a normal
-//! window, so macOS does the dragging. See [`window::pet_window`] for why
+//! window, so macOS does the dragging. See `window::pet_window` for why
 //! it is not the frameless window the Electron version used, and why there
 //! is no hand-written drag here.
 //!
@@ -40,7 +40,7 @@
 //! one window in a synthetic container and prefixes their ids with it: the
 //! pet window is `root/pet`, not `pet`. The app learns each id from the
 //! window's `Opened` event and addresses the window by that. See
-//! [`EyePet::window_id`].
+//! `EyePet::window_id`.
 
 pub mod dialog;
 mod display;
@@ -193,8 +193,8 @@ pub struct EyePet {
 
     /// Where the time comes from.
     ///
-    /// Public so a test can put a [`FixedClock`] in its place; the app
-    /// itself only ever reads it.
+    /// Public so a test can put a [`crate::domain::FixedClock`] in its
+    /// place; the app itself only ever reads it.
     pub clock: Box<dyn Clock + Send>,
 
     /// Where the settings file lives.
@@ -396,7 +396,7 @@ impl EyePet {
     /// is not the name the app chose -- plushie prefixes it with the
     /// container the window sits in ("root/pet"). The event is matched on
     /// the name, and the id is remembered so that the app can address
-    /// the window by it later. See [`EyePet::window_id`].
+    /// the window by it later. See `EyePet::window_id`.
     pub fn on_window_event(&mut self, event: &WindowEvent) -> Command {
         let name = window_name(&event.window_id);
 
