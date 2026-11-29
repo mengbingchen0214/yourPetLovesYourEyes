@@ -228,9 +228,10 @@ whether a call into a third-party API did what its docs said.
 macOS: the native drag needs `NSWindow.performWindowDragWithEvent(currentEvent)`,
 and iced defers every window action until the causing event has finished — at
 which point `currentEvent` is `nil`, so winit returns `Err(Ignored)` and
-nothing appears on screen. No warning, no failing test. The drag was written
-by hand instead (`src/app/drag.rs`), and the reason is written **in the
-module doc** so the next reader does not "fix" it back.
+nothing appears on screen. No warning, no failing test. The hand-written drag
+was later removed: the pet is now a normal window with a title bar, so macOS
+does the dragging. The reason is written **in the module doc** of
+`src/app/window.rs` so the next reader does not "fix" it back.
 
 → For every external-API call in a skeleton, the design must name the
 **evidence** that it behaves as documented. A compile error is not evidence

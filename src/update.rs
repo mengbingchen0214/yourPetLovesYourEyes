@@ -134,9 +134,7 @@ const ARCH_ASSET_SUFFIX: &str = "unknown.zip";
 /// `current_version` is expected without the `v` prefix (so `"3.1.0"`, not
 /// `"v3.1.0"`). Returns `Ok(None)` if the latest release is older than or
 /// equal to `current_version`, or `Ok(Some(info))` if there is a newer one.
-pub fn check_for_update(
-    current_version: &str,
-) -> Result<Option<ReleaseInfo>, UpdateError> {
+pub fn check_for_update(current_version: &str) -> Result<Option<ReleaseInfo>, UpdateError> {
     let client = reqwest::blocking::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(std::time::Duration::from_secs(15))
@@ -172,7 +170,7 @@ pub fn check_for_update(
                     "Latest release {} has no build for this architecture ({})",
                     release.tag_name, ARCH_ASSET_SUFFIX
                 ),
-            })
+            });
         }
     };
 
@@ -287,9 +285,11 @@ fn pick_matching_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
 
 /// `~/Library/Caches/EyePet/` -- where we stage the download.
 fn cache_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .unwrap_or_else(|| std::ffi::OsString::from("/tmp"));
-    PathBuf::from(home).join("Library").join("Caches").join(CACHE_DIR_NAME)
+    let home = std::env::var_os("HOME").unwrap_or_else(|| std::ffi::OsString::from("/tmp"));
+    PathBuf::from(home)
+        .join("Library")
+        .join("Caches")
+        .join(CACHE_DIR_NAME)
 }
 
 /// The path to the `.app` bundle that is currently running.
@@ -369,7 +369,10 @@ fn extract_app(zip_path: &Path, dest_dir: &Path) -> Result<PathBuf, UpdateError>
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&out_path, std::fs::Permissions::from_mode(unix_perm))?;
+                    std::fs::set_permissions(
+                        &out_path,
+                        std::fs::Permissions::from_mode(unix_perm),
+                    )?;
                 }
                 let _ = std::fs::metadata(&out_path); // silence unused warning
             }

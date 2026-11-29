@@ -27,8 +27,11 @@ pub fn apply(model: &mut EyePet, effects: &[CycleEffect]) -> Command {
         match effect {
             CycleEffect::ShowOverlay => {
                 if model.config.overlay_enabled {
+                    // The pet window is left exactly where it is -- not
+                    // moved, not re-layered. The overlay carries its own
+                    // picture and covers the screen on its own; touching the
+                    // pet during the rest phase only makes it jump.
                     model.view.overlay_visible = true;
-                    commands.push(model.move_pet_home());
                 }
             }
             CycleEffect::HideOverlay => model.view.overlay_visible = false,

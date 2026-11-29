@@ -28,7 +28,7 @@
 - 可通过托盘菜单暂停 / 继续
 
 ### 2.2 桌面宠物（核心交互）
-- 宠物在桌面浮动（无边框透明窗口，始终置顶）
+- 宠物在桌面浮动（**带系统标题栏的透明普通窗口**，始终置顶；由 macOS 原生拖动）
 - 窗口整体 **88% 不透明度**，背后桌面隐约可见
 - 可拖动位置（位置自动记住）
 - 双击宠物显示气泡提示
@@ -159,17 +159,17 @@
 - [x] 删除 Web 落地页 + Python backend（Q1 决策：不保留 Netlify）
 - [x] macOS 15 Sequoia 托盘初始化修复（NSApplication bootstrap 在 NSStatusItem 之前）
 
-### 🔲 Phase 3（自动更新）
-- [ ] 托盘菜单 → 检查更新 → GitHub Release 检查
-- [ ] 新版本弹窗（版本号、更新说明、取消/更新）
-- [ ] 下载 zip 到 `~/Library/Caches/EyePet/`
-- [ ] 解压 + 替换 + 重启
-- [ ] 启动时自动检查（24 小时节流）
-- [ ] 清理 ~~cargo-bundle~~ 打包（GitHub Actions 直接组 .app）
+### ✅ Phase 3（自动更新，2026 v3.1.0）
+- [x] 托盘菜单 → 检查更新 → GitHub Release 检查
+- [x] 新版本弹窗（版本号、更新说明、取消/更新）
+- [x] 下载 zip 到 `~/Library/Caches/EyePet/`
+- [x] 解压 + 替换 + 重启
+- [x] 启动时自动检查（24 小时节流，可在设置中关闭）
+- [x] 清理 ~~cargo-bundle~~ 打包（GitHub Actions 直接组 .app，arm64 + x86_64 双 runner）
 
 ### 🔲 Phase 4（跨平台）
 - [ ] `Cargo.toml` objc2-* 依赖加 `cfg(target_os = "macos")`
-- [ ] `src/tray/mod.rs` / `src/drag.rs` 加 cfg guard，Windows/Linux 用 `tray` crate 等价 API
+- [ ] `src/tray/mod.rs` / `src/app/display.rs` 加 cfg guard，Windows/Linux 用 `tray` crate 等价 API
 - [ ] Windows tray-menu popup_position 实现
 - [ ] Linux StatusNotifierItem 验证
 - [ ] CI 加 Windows + Linux build job
@@ -221,10 +221,10 @@ eye-pet/
 │   │   ├── mod.rs           ← model + update + view
 │   │   ├── pet_view.rs      ← 宠物窗口（sprite + opacity + speech bubble）
 │   │   ├── overlay_view.rs  ← 休息遮罩（全屏 + 文字 + 倒计时）
-│   │   ├── dialog.rs        ← 问候对话框 + 捐赠对话框
-│   │   ├── drag.rs          ← 手动拖动（绕过 iced 无 currentEvent 的坑）
+│   │   ├── dialog.rs        ← 问候 / 捐赠 / 更新对话框
 │   │   ├── effects.rs       ← CycleEffect → Command 翻译
-│   │   ├── window.rs        ← 窗口规格（200×260 + AlwaysOnTop + transparent）
+│   │   ├── display.rs       ← 主显示器尺寸（CGDisplayBounds）
+│   │   ├── window.rs        ← 窗口规格（普通标题栏窗口 + 常驻遮罩 + AlwaysOnTop）
 │   │   ├── paths.rs         ← 资源加载顺序 + config dir 路径
 │   │   └── images.rs        ← ImageSlot 枚举 + PNG 解码
 │   └── tray/                ← macOS 菜单 bar item（NSStatusItem）

@@ -30,9 +30,20 @@
 //! is no "drag ended" event, so the position is written at most every
 //! [`SAVE_THROTTLE_MILLIS`] -- the last write of a drag lands within a
 //! quarter second of the pet coming to rest.
+//!
+//! **The pet is dragged by its title bar.** The pet window is a normal
+//! window, so macOS does the dragging. See [`window::pet_window`] for why
+//! it is not the frameless window the Electron version used, and why there
+//! is no hand-written drag here.
+//!
+//! **The windows' ids are learned, not assumed.** plushie wraps more than
+//! one window in a synthetic container and prefixes their ids with it: the
+//! pet window is `root/pet`, not `pet`. The app learns each id from the
+//! window's `Opened` event and addresses the window by that. See
+//! [`EyePet::window_id`].
 
 pub mod dialog;
-pub mod drag;
+mod display;
 mod effects;
 mod images;
 mod jitter;
@@ -43,6 +54,7 @@ mod window;
 
 pub use paths::{asset_path, config_path};
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -52,7 +64,6 @@ use plushie::prelude::*;
 use serde_json::Value;
 
 use crate::app::dialog::{Dialog, UpdateState};
-use crate::app::drag::Drag;
 use crate::app::images::ImageSlot;
 use crate::domain::clock::{Clock, SystemClock};
 use crate::domain::config;
@@ -73,27 +84,11 @@ pub const GREETING_TEXT_ID: &str = "greeting_text";
 /// The id of the pointer area that wraps the pet window's contents.
 pub const PET_SPRITE_ID: &str = "pet_sprite";
 
-/// The custom event family the drag handle's press reports.
-pub const PET_DRAG_FAMILY: &str = "eyepet:drag_pet";
-
-/// The tag of the fast tick that follows the cursor while the pet is
-/// being dragged.
-pub const DRAG_TICK_TAG: &str = "drag_tick";
-
-/// How often the drag follows the cursor, in milliseconds.
-///
-/// Sixty times a second is one frame of a normal screen, so the pet
-/// keeps up with the cursor instead of lagging behind it.
-pub const DRAG_TICK_MILLIS: u64 = 16;
-
 /// The custom event family that asks for a delayed settings write.
 pub const SAVE_POSITION_FAMILY: &str = "eyepet:save_position";
 
 /// The tag of the once-a-second tick.
 pub const TICK_TAG: &str = "tick";
-
-/// The tag of the display-size query.
-pub const MONITOR_TAG: &str = "monitor";
 
 /// The tag of the file dialog for the twenty-minute picture.
 pub const PICK_SLEEP_IMAGE_TAG: &str = "pick_sleep_image";
@@ -128,12 +123,14 @@ pub struct MonitorSize {
     pub height: f32,
 }
 
-/// Where the pet is being asked to go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PendingMove {
-    /// To where the user last dragged it, or to a random spot.
-    Home,
-}
+/// The size to use when the display's own size cannot be read.
+///
+/// Big enough to cover any screen, so that the rest overlay covers the
+/// display even on a machine where the size could not be asked for.
+const FALLBACK_DISPLAY_SIZE: MonitorSize = MonitorSize {
+    width: 1920.0,
+    height: 1080.0,
+};
 
 /// What the windows are currently showing.
 ///
@@ -206,11 +203,12 @@ pub struct EyePet {
     /// user's real settings.
     pub settings_path: PathBuf,
 
-    /// The size of the display the pet is on, once the renderer has said.
+    /// The size of the display the pet is on, once it has been read.
+    ///
+    /// Read once, when the app starts, and never changed: the rest
+    /// overlay is created with it, and a window that is resized after it
+    /// has been opened comes back with a title bar it never asked for.
     monitor: Option<MonitorSize>,
-
-    /// A move that is waiting for the display size to arrive.
-    pending_move: Option<PendingMove>,
 
     /// When the settings were last written to disk.
     last_save_millis: i64,
@@ -224,18 +222,16 @@ pub struct EyePet {
     /// The window the user has asked for, if any.
     pub dialog: Option<Dialog>,
 
-    /// The drag in progress, if the user is moving the pet right now.
+    /// The ids the window system gave the app's windows.
     ///
-    /// Public so a test can put a drag in place; the app itself only
-    /// ever writes it.
-    pub drag: Option<Drag>,
-
-    /// Where the pet window is, in the window system's coordinates.
+    /// Keyed by the name the app chose (`"pet"`, `"overlay"`, ...), with
+    /// the id the window system reported as the value.
     ///
-    /// The window's own `Moved` event keeps this up to date, and so do
-    /// the moves the app asks for. The drag needs it to know how far the
-    /// cursor is from the window's corner.
-    pet_position: Option<(f64, f64)>,
+    /// plushie puts more than one window in a synthetic container and
+    /// prefixes their ids with it -- the pet window is `root/pet`, not
+    /// `pet` -- so the id the app has to address a window by is not one
+    /// it can write down. It is learned from the `Opened` event instead.
+    window_ids: HashMap<String, String>,
 
     /// The hint the pet just said, if the user double-clicked it.
     ///
@@ -303,13 +299,11 @@ impl EyePet {
             clock,
             settings_path,
             monitor: None,
-            pending_move: None,
             last_save_millis: 0,
             save_scheduled: false,
             jitter: jitter::Jitter::from_clock(),
             dialog: None,
-            drag: None,
-            pet_position: None,
+            window_ids: HashMap::new(),
             speech_bubble: None,
             bubble_expires_millis: 0,
             update_bg_rx: None,
@@ -397,33 +391,60 @@ impl EyePet {
     ///
     /// READS: the window's new position.
     /// WRITES: the settings, and the settings file.
+    ///
+    /// The event carries the id the window system gave the window, which
+    /// is not the name the app chose -- plushie prefixes it with the
+    /// container the window sits in ("root/pet"). The event is matched on
+    /// the name, and the id is remembered so that the app can address
+    /// the window by it later. See [`EyePet::window_id`].
     pub fn on_window_event(&mut self, event: &WindowEvent) -> Command {
+        let name = window_name(&event.window_id);
+
         match event.event_type {
-            WindowEventType::Opened => self.on_window_opened(&event.window_id),
-            WindowEventType::Moved => self.on_window_moved(event),
+            WindowEventType::Opened => self.on_window_opened(name, &event.window_id),
+            WindowEventType::Moved => self.on_window_moved(name, event),
             // The user closed the window with its close button. The
             // Electron dialogs answer that with "cancelled"
             // (`dlg.on('closed', () => resolve(null))`, `main.js:192`),
             // so the dialog goes away and nothing is changed.
-            WindowEventType::CloseRequested | WindowEventType::Closed => {
-                self.close_dialog(&event.window_id)
-            }
+            WindowEventType::CloseRequested | WindowEventType::Closed => self.close_dialog(name),
             _ => Command::none(),
+        }
+    }
+
+    /// The id to address a window by.
+    ///
+    /// READS: the ids the window system has reported.
+    /// WRITES: nothing.
+    ///
+    /// The name the app chose for a window is not the id the window
+    /// system knows it by: plushie puts more than one window in a
+    /// synthetic container and prefixes their ids with it, so the pet
+    /// window is `root/pet` while the app calls it `pet`. The id is
+    /// learned when the window opens, and this hands it back.
+    ///
+    /// Before the window has opened there is no id to hand back, so the
+    /// name is used -- which is right when the app runs with a single
+    /// window, because then plushie does not add a prefix.
+    fn window_id(&self, name: &str) -> String {
+        match self.window_ids.get(name) {
+            Some(id) => id.clone(),
+            None => name.to_string(),
         }
     }
 
     /// A dialog window was closed.
     ///
-    /// READS: the id of the window that was closed.
+    /// READS: the name of the window that was closed.
     /// WRITES: the dialog state.
     ///
     /// Closing the window is the same as pressing the cancel button, so
     /// whatever was typed is thrown away. The renderer does not close a
     /// window on its own -- it asks first, and leaves the window open
     /// until the app takes it out of the view -- so the app has to answer.
-    fn close_dialog(&mut self, window_id: &str) -> Command {
+    fn close_dialog(&mut self, name: &str) -> Command {
         let is_a_dialog = matches!(
-            (&self.dialog, window_id),
+            (&self.dialog, name),
             (Some(Dialog::Greeting { .. }), dialog::GREETING_WINDOW_ID)
                 | (Some(Dialog::Donation), dialog::DONATION_WINDOW_ID)
                 | (Some(Dialog::Update { .. }), dialog::UPDATE_WINDOW_ID)
@@ -439,51 +460,29 @@ impl EyePet {
 
     /// Handle the result of a query the app issued.
     ///
-    /// READS: the answer to the display-size query, or the file the user
-    /// chose in a dialog.
-    /// WRITES: the pet window's position, or the settings.
+    /// READS: the file the user chose in a dialog.
+    /// WRITES: the settings.
     pub fn on_effect_event(&mut self, event: &EffectEvent) -> Command {
         if let EffectResult::FileOpened { path } = &event.result {
             return self.on_file_chosen(&event.tag, Path::new(path));
         }
 
-        let payload = match &event.result {
-            EffectResult::Orphaned(value) | EffectResult::Other(value) => value,
-            _ => return Command::none(),
-        };
-
-        let Some(payload) = payload.as_object() else {
-            return Command::none();
-        };
-
-        if payload.get("op").and_then(Value::as_str) != Some("monitor_size") {
-            return Command::none();
-        }
-
-        let (Some(width), Some(height)) = (
-            payload.get("width").and_then(Value::as_f64),
-            payload.get("height").and_then(Value::as_f64),
-        ) else {
-            return Command::none();
-        };
-
-        self.monitor = Some(MonitorSize {
-            width: width as f32,
-            height: height as f32,
-        });
-
-        match self.pending_move.take() {
-            Some(move_to) => self.request_move(move_to),
-            None => Command::none(),
-        }
+        Command::none()
     }
 
     /// A window has just appeared.
     ///
     /// READS: the saved position.
     /// WRITES: the pet window's position.
-    fn on_window_opened(&mut self, window_id: &str) -> Command {
-        match window_id {
+    ///
+    /// `name` is the name the app gave the window; `window_id` is the id
+    /// the window system knows it by. The two are not the same -- see
+    /// [`EyePet::window_id`].
+    fn on_window_opened(&mut self, name: &str, window_id: &str) -> Command {
+        self.window_ids
+            .insert(name.to_string(), window_id.to_string());
+
+        match name {
             window::PET_WINDOW_ID => {
                 // Put the pet where it belongs: where the user left it, or
                 // somewhere random if they have never moved it. This has to
@@ -496,9 +495,12 @@ impl EyePet {
                 // the clicks meant for the desktop behind it. The Electron
                 // overlay does the same with `setIgnoreMouseEvents`
                 // (`web/lib/overlay-manager.js:43`).
+                // The title bar is above the screen, so the content -- and
+                // the scrim drawn in it -- starts at the top of the display.
+                // See window::OVERLAY_TITLE_BAR_OFFSET.
                 Command::batch([
-                    Command::move_window(window::OVERLAY_WINDOW_ID, 0.0, 0.0),
-                    Command::enable_mouse_passthrough(window::OVERLAY_WINDOW_ID),
+                    Command::move_window(window_id, 0.0, -window::OVERLAY_TITLE_BAR_OFFSET),
+                    Command::enable_mouse_passthrough(window_id),
                 ])
             }
             dialog::GREETING_WINDOW_ID => {
@@ -507,7 +509,7 @@ impl EyePet {
                 // The window has only just opened, so it is brought to the
                 // front first.
                 Command::batch([
-                    Command::focus_window(dialog::GREETING_WINDOW_ID),
+                    Command::focus_window(window_id),
                     Command::focus(dialog::GREETING_INPUT_ID),
                 ])
             }
@@ -519,8 +521,8 @@ impl EyePet {
     ///
     /// READS: the window's new position.
     /// WRITES: the settings, and the settings file.
-    fn on_window_moved(&mut self, event: &WindowEvent) -> Command {
-        if event.window_id != window::PET_WINDOW_ID {
+    fn on_window_moved(&mut self, name: &str, event: &WindowEvent) -> Command {
+        if name != window::PET_WINDOW_ID {
             return Command::none();
         }
 
@@ -532,7 +534,6 @@ impl EyePet {
             x: x as f64,
             y: y as f64,
         });
-        self.pet_position = Some((x as f64, y as f64));
 
         let now = self.now_millis();
         if now - self.last_save_millis >= SAVE_THROTTLE_MILLIS {
@@ -590,38 +591,31 @@ impl EyePet {
     /// Put the pet where it belongs: where the user left it, or somewhere
     /// random if they have never moved it.
     ///
-    /// READS: the saved position.
+    /// READS: the saved position, and the display size.
     /// WRITES: the pet window's position.
     fn move_pet_home(&mut self) -> Command {
+        let id = self.window_id(window::PET_WINDOW_ID);
+
         if let Some(position) = self.config.saved_position {
-            self.pet_position = Some((position.x, position.y));
-            return Command::move_window(
-                window::PET_WINDOW_ID,
-                position.x as f32,
-                position.y as f32,
-            );
+            return Command::move_window(&id, position.x as f32, position.y as f32);
         }
 
-        self.request_move(PendingMove::Home)
+        let (x, y) = self.destination(self.display_size());
+        Command::move_window(&id, x, y)
     }
 
-    /// Arrange a move that needs to know how big the display is.
+    /// The size of the display the pet is placed on.
     ///
-    /// READS: the display size, if it is known.
-    /// WRITES: the pet window's position, or a pending move.
-    fn request_move(&mut self, move_to: PendingMove) -> Command {
-        let Some(monitor) = self.monitor else {
-            self.pending_move = Some(move_to);
-            return Command::monitor_size(window::PET_WINDOW_ID, MONITOR_TAG);
-        };
-
-        self.pending_move = None;
-        let (x, y) = self.destination(move_to, monitor);
-        self.pet_position = Some((x as f64, y as f64));
-        Command::move_window(window::PET_WINDOW_ID, x, y)
+    /// READS: the display size.
+    /// WRITES: nothing.
+    ///
+    /// The size of the primary display, or a size big enough to cover
+    /// any screen when it could not be read.
+    fn display_size(&self) -> MonitorSize {
+        self.monitor.unwrap_or(FALLBACK_DISPLAY_SIZE)
     }
 
-    /// Where the pet should go, given the size of the display.
+    /// Where the pet should go on a display of the given size.
     ///
     /// READS: the random source.
     /// WRITES: the random source.
@@ -636,19 +630,16 @@ impl EyePet {
     /// display's *work area* (`display.workAreaSize`), which leaves out the
     /// dock and the menu bar. plushie reports the whole monitor, so on a
     /// Mac with a dock the pet may land a little lower than it used to.
-    fn destination(&mut self, move_to: PendingMove, monitor: MonitorSize) -> (f32, f32) {
+    fn destination(&mut self, monitor: MonitorSize) -> (f32, f32) {
         const MARGIN: f32 = 100.0;
 
-        match move_to {
-            PendingMove::Home => {
-                let span_x = (monitor.width - window::PLACEMENT_WIDTH - MARGIN * 2.0).max(0.0);
-                let span_y = (monitor.height - window::PLACEMENT_HEIGHT - MARGIN * 2.0).max(0.0);
-                (
-                    MARGIN + self.jitter.below(span_x as u64) as f32,
-                    MARGIN + self.jitter.below(span_y as u64) as f32,
-                )
-            }
-        }
+        let span_x = (monitor.width - window::PLACEMENT_WIDTH - MARGIN * 2.0).max(0.0);
+        let span_y = (monitor.height - window::PLACEMENT_HEIGHT - MARGIN * 2.0).max(0.0);
+
+        (
+            MARGIN + self.jitter.below(span_x as u64) as f32,
+            MARGIN + self.jitter.below(span_y as u64) as f32,
+        )
     }
 
     /// Act on what the user did to the menu bar item.
@@ -918,7 +909,13 @@ impl EyePet {
         let Some(Dialog::Update { state }) = self.dialog.clone() else {
             return;
         };
-        let UpdateState::Available { latest, download_url, body: _, size: _, current: _ } = state
+        let UpdateState::Available {
+            latest,
+            download_url,
+            body: _,
+            size: _,
+            current: _,
+        } = state
         else {
             return;
         };
@@ -944,9 +941,7 @@ impl EyePet {
 
         self.update_bg_rx = Some(rx);
         self.dialog = Some(Dialog::Update {
-            state: UpdateState::Downloading {
-                latest: version,
-            },
+            state: UpdateState::Downloading { latest: version },
         });
     }
 
@@ -987,45 +982,6 @@ impl EyePet {
         if self.auto_check_is_due() {
             self.start_update_check();
         }
-    }
-
-    /// The user has put a finger on the pet.
-    ///
-    /// READS: the cursor's position, and the pet window's position.
-    /// WRITES: the drag.
-    ///
-    /// The drag keeps the distance between the cursor and the window's
-    /// corner, so the window follows the cursor instead of jumping to it.
-    pub fn start_drag(&mut self) {
-        let Some(window) = self.pet_position else {
-            return;
-        };
-
-        self.drag = Some(Drag::start(drag::cursor(), window));
-    }
-
-    /// Follow the cursor while the button is held down.
-    ///
-    /// READS: the cursor's position, and whether the button is still down.
-    /// WRITES: the pet window's position, and the drag.
-    ///
-    /// This runs on a fast tick rather than on the pointer's own move
-    /// events, because those stop arriving once the cursor leaves the
-    /// window -- and a quick swipe on a trackpad leaves the window long
-    /// before the finger stops.
-    pub fn drag_tick(&mut self) -> Command {
-        let Some(drag) = self.drag else {
-            return Command::none();
-        };
-
-        if !drag::button_is_down() {
-            self.drag = None;
-            return Command::none();
-        }
-
-        let (x, y) = drag.destination(drag::cursor());
-        self.pet_position = Some((x as f64, y as f64));
-        Command::move_window(window::PET_WINDOW_ID, x, y)
     }
 
     /// Turn the rest overlay on or off.
@@ -1132,6 +1088,19 @@ fn save_position_event() -> Event {
     })
 }
 
+/// The name of a window, without the container it sits in.
+///
+/// READS: nothing.
+/// WRITES: nothing.
+///
+/// plushie puts more than one window in a synthetic container and
+/// prefixes their ids with it, so the pet window is `root/pet` while the
+/// app calls it `pet`. The app matches windows on the last segment, so
+/// that a window is found whatever container it ended up in.
+fn window_name(window_id: &str) -> &str {
+    window_id.rsplit('/').next().unwrap_or(window_id)
+}
+
 impl plushie::App for EyePet {
     type Model = EyePet;
 
@@ -1148,6 +1117,15 @@ impl plushie::App for EyePet {
         // after construction so the model is fully wired up and can open
         // the Checking dialog if needed.
         pet.maybe_start_auto_check();
+
+        // Read the size of the screen before anything is drawn. The rest
+        // overlay is created with it, and a window that is resized after
+        // it has been opened comes back with a title bar it never asked
+        // for -- so the size has to be right the first time.
+        if let Some((width, height)) = display::primary_display_size() {
+            pet.monitor = Some(MonitorSize { width, height });
+        }
+
         (pet, Command::none())
     }
 
@@ -1179,9 +1157,7 @@ impl plushie::App for EyePet {
                     model.start_update_download();
                     Command::none()
                 }
-                Some(Click(id)) if id == dialog::UPDATE_CANCEL_ID
-                    || id == dialog::UPDATE_OK_ID =>
-                {
+                Some(Click(id)) if id == dialog::UPDATE_CANCEL_ID || id == dialog::UPDATE_OK_ID => {
                     model.cancel_dialog();
                     Command::none()
                 }
@@ -1197,15 +1173,10 @@ impl plushie::App for EyePet {
                     model.confirm_greeting();
                     Command::none()
                 }
-                Some(Custom { family, .. }) if family == PET_DRAG_FAMILY => {
-                    model.start_drag();
-                    Command::none()
-                }
                 Some(Custom { family, .. }) if family == SAVE_POSITION_FAMILY => {
                     model.save_settings()
                 }
                 Some(Timer(tag)) if tag == TICK_TAG => model.tick(),
-                Some(Timer(tag)) if tag == DRAG_TICK_TAG => model.drag_tick(),
                 _ => Command::none(),
             },
         };
@@ -1214,19 +1185,26 @@ impl plushie::App for EyePet {
     }
 
     fn view(model: &Self, _widgets: &mut WidgetRegistrar) -> ViewList {
+        // The pet window and the overlay are always both here, and the
+        // overlay is shown and hidden with its `visible` property.
+        //
+        // The reason is the window ids. plushie puts more than one window
+        // in a synthetic container and prefixes their ids with it, so the
+        // pet window is `root/pet` while the app has only the pet window,
+        // and `pet` once there is a second one. A window whose id changes
+        // is a window that is closed and opened again -- and a window that
+        // is opened again lands in the middle of the screen, which is
+        // exactly where the pet must not be (SPEC 2.1). Keeping the
+        // number of windows the same keeps their ids the same, and the
+        // pet stays where the user put it.
         let mut windows = vec![
             window::pet_window(model)
                 .child(pet_view::pet_view(model))
                 .into(),
+            window::overlay_window(model)
+                .child(overlay_view::overlay_view(model))
+                .into(),
         ];
-
-        if model.view.overlay_visible {
-            windows.push(
-                window::overlay_window(model)
-                    .child(overlay_view::overlay_view(model))
-                    .into(),
-            );
-        }
 
         // A window that is in the list exists; a window that is not has
         // been closed. So the dialog is opened by putting it in the list.
@@ -1246,20 +1224,16 @@ impl plushie::App for EyePet {
         windows.into()
     }
 
-    fn subscribe(model: &Self) -> Vec<Subscription> {
-        let mut subscriptions = vec![Subscription::every(Duration::from_secs(1), TICK_TAG)];
-
-        // The drag needs a fast tick, but only while there is a drag to
-        // follow. The tag is different from the countdown's, so the
-        // subscription manager starts and stops it as the drag comes
-        // and goes.
-        if model.drag.is_some() {
-            subscriptions.push(Subscription::every(
-                Duration::from_millis(DRAG_TICK_MILLIS),
-                DRAG_TICK_TAG,
-            ));
-        }
-
-        subscriptions
+    fn subscribe(_model: &Self) -> Vec<Subscription> {
+        vec![
+            Subscription::every(Duration::from_secs(1), TICK_TAG),
+            // The window events: a window opening, moving, or asking to
+            // be closed. Without this subscription the renderer never
+            // sends them, and the app never learns that a window has
+            // opened -- so the pet is never put where it belongs, the
+            // overlay is never moved onto the screen, and the size of
+            // the display is never asked for.
+            Subscription::on_window_event(),
+        ]
     }
 }

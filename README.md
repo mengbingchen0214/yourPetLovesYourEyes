@@ -4,11 +4,18 @@
 
 Rewritten in Rust with [plushie](https://plushie-ui.dev), replacing the old Electron version. plushie is a native GUI framework built on iced: **no embedded Chromium**, the whole app is one binary.
 
+## Documentation
+
+- [docs/SPEC.md](docs/SPEC.md) — product spec: what the pet does, the 20/20/20 cycle, personalisation, auto-update, and the roadmap.
+- [docs/RUST_MIGRATION_AUDIT.md](docs/RUST_MIGRATION_AUDIT.md) — the Electron-to-Rust migration audit: what was ported, what was intentionally dropped, and why.
+- [docs/rust-document-led-tdd.SKILL.md](docs/rust-document-led-tdd.SKILL.md) — the document-led TDD skill used to build this Rust version.
+- The sections below — implementation notes that belong next to the code.
+
 ---
 
 ## Build and run
 
-Needs Rust 1.95+ (edition 2024) and **macOS**. Windows and Linux are not supported yet — `src/tray/mod.rs` and `src/drag.rs` call macOS-specific `objc2` APIs directly, and these have not been wrapped in `#[cfg(target_os)]` guards. The `tray` crate used for the menu bar item is cross-platform, so porting is mainly a matter of adding those guards and replacing the two `objc2` calls with `tray`-crate equivalents. Community PRs welcome. Install Rust (which includes `cargo`) via [rustup](https://rustup.rs):
+Needs Rust 1.95+ (edition 2024) and **macOS**. Windows and Linux are not supported yet — `src/tray/mod.rs` and `src/app/display.rs` call macOS-specific `objc2` APIs directly, and these have not been wrapped in `#[cfg(target_os)]` guards. The `tray` crate used for the menu bar item is cross-platform, so porting is mainly a matter of adding those guards and replacing the two `objc2` calls with `tray`-crate equivalents. Community PRs welcome. Install Rust (which includes `cargo`) via [rustup](https://rustup.rs):
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -52,9 +59,9 @@ src/
     mod.rs             the model, the event handling, the view
     pet_view.rs        the pet window's contents
     overlay_view.rs    the rest overlay
-    dialog.rs          the greeting dialog and the donation dialog
-    drag.rs            dragging the pet
+    dialog.rs          the greeting dialog, the donation dialog and the update dialog
     window.rs          making the windows
+    display.rs         reading the primary display's size (macOS)
     paths.rs           where the assets and the settings live
   tray/                the macOS menu bar item (outside the window system)
 backend/               the old Python backend, kept but unused
@@ -95,13 +102,52 @@ The fix is to measure the position here with `NSEvent::mouseLocation()`, convert
 
 The menu cannot be screenshotted without screen-recording permission, so this was **measured**: a Swift probe calls AppKit directly and `CGWindowListCopyWindowInfo` measures the menu window. Asking for (923.4, 314.5) puts the menu's left edge at 923 and its top edge at 319.
 
-### 3. Dragging the pet: `Command::drag_window` cannot work on macOS
+### 3. Dragging the pet: let macOS do it
 
-The native drag is `NSWindow.performWindowDragWithEvent(currentEvent)`, and `currentEvent` is only set while a mouse event is being dispatched. iced runs **every window action after** the event that caused it has finished (`iced_winit`'s own comment: *"Defer all window actions to avoid compositor race conditions"*). By then `currentEvent` is `nil`, winit's `drag_window` returns `Err(Ignored)`, and **nothing on screen says it happened**.
+`Command::drag_window` cannot be used on macOS. The native drag is
+`NSWindow.performWindowDragWithEvent(currentEvent)`, and `currentEvent` is only
+set while a mouse event is being dispatched. iced runs **every window action
+after** the event that caused it has finished (`iced_winit`'s own comment:
+*"Defer all window actions to avoid compositor race conditions"*). By then
+`currentEvent` is `nil`, winit's `drag_window` returns `Err(Ignored)`, and
+**nothing on screen says it happened**.
 
-So the drag is done by hand, the way the Electron version does it (`web/index.html:340-355`): when the button goes down, remember how far the cursor is from the window's corner, and let the window follow the cursor afterwards.
+A hand-written drag was tried: remember the cursor's offset on press, then
+follow it on a 16ms tick. It needed `NSEvent.mouseLocation` in the window
+system's coordinates, which counts from the opposite end of the screen and in
+a different unit; one build left the pet 800px away from the cursor. It was
+removed.
 
-**The follow-up runs on a 16ms tick, not on the pointer's own move events**: those stop arriving once the cursor leaves the window, and a quick swipe on a trackpad leaves the window long before the finger stops. The end of the drag is noticed by asking whether the button is still down, which works even when the cursor is far away.
+**The pet is a normal window now, with a title bar.** macOS drags it, keeps
+it on the right screen, and puts the cursor back where it was. The content is
+still transparent, so the pet floats over the desktop rather than sitting in
+an opaque box. `closeable(false)` and `minimizable(false)` remove the red and
+yellow buttons, and `resizable(false)` greys out the green one, so there is no
+button to close the pet by accident.
+
+Window `Opened`/`Moved` events have to be subscribed to explicitly
+(`Subscription::on_window_event()`). Without that subscription the app never
+learns the window's real id or position, so the pet opens in the middle of
+the screen and its position is never saved.
+
+### 3a. The overlay stays in the tree, so the pet never moves
+
+plushie prefixes window ids with a synthetic container once there are two or
+more windows: with only the pet the id is `pet`, with the overlay as well it
+is `root/pet`. A window whose id changes is closed and opened again, and a new
+window opens in the middle of the screen — that was why the pet jumped to the
+centre when the rest phase started (SPEC 2.1 says it must not).
+
+The overlay window is therefore created at launch and kept in the view list
+for the whole life of the app; only its `visible` property changes. The ids
+stay the same, and the pet is never rebuilt or moved while the screen is
+covered.
+
+The overlay is also **larger than the display**: plushie's renderer forgets a
+window's decoration state on open and adds a title bar on the first update, so
+the overlay is created with a title bar and placed with that title bar above
+the screen. The content is made taller by the same amount and still covers
+the display. It is thrown away 20 seconds later.
 
 ### 4. The window's size and position properties are not what they look like
 
@@ -137,9 +183,24 @@ size of the display but at **layer 0 (ordinary)** — behind every other app's
 window, and under the always-on-top pet. The screen was never covered.
 
 So the overlay does **not** ask for fullscreen. It is sized to the display
-(`width`/`height`) and moved to the display's top-left corner with
-`Command::move_window`, and it keeps `AlwaysOnTop`. Measured after the change:
+(`width`/`height`), moved to the display's top-left corner with
+`Command::move_window`, and keeps `AlwaysOnTop`. Measured after the change:
 the overlay is **layer 3 (always on top), 1280×800 at (0,0)**.
+
+The size is read from `CGDisplayBounds(CGMainDisplayID())` in `init()`, before
+the first view is built. The renderer only applies `width`/`height` when a
+window opens or when a prop changes; resizing an opened borderless window
+gives it a title bar it never asked for, so the overlay must be created at the
+right size the first time.
+
+### 9. Auto-update is wired end to end
+
+The tray item checks GitHub Releases on launch (once every 24 hours) and on
+demand; the update dialog shows the version and size, downloads the matching
+`.app` zip to `~/Library/Caches/EyePet/`, extracts it, opens the new app and
+re-launches. Both architectures are built natively in CI and attached to the
+release as `EyePet-macos-x86_64.zip` and `EyePet-arm64.zip`. See
+[docs/SPEC.md](docs/SPEC.md) §2.6 and §4.2.
 
 ---
 

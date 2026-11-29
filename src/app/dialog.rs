@@ -140,19 +140,13 @@ pub enum UpdateState {
     },
 
     /// We are up to date; the dialog tells the user and closes on OK.
-    UpToDate {
-        current: String,
-    },
+    UpToDate { current: String },
 
     /// The download is in flight -- cannot cancel mid-flight.
-    Downloading {
-        latest: String,
-    },
+    Downloading { latest: String },
 
     /// Something went wrong during check or download.
-    Error {
-        message: String,
-    },
+    Error { message: String },
 }
 
 /// The greeting dialog: a text field with the current greeting in it, and
@@ -383,12 +377,19 @@ fn update_body(model: &EyePet) -> View {
 
     let body_text = match state {
         UpdateState::Checking => "正在检查最新版本...".to_string(),
-        UpdateState::Available { current, latest, size, .. } => format!(
+        UpdateState::Available {
+            current,
+            latest,
+            size,
+            ..
+        } => format!(
             "📦 EyePet v{latest} 已发布！\n当前版本: v{current}\n下载大小: {}",
             format_bytes(*size)
         ),
         UpdateState::UpToDate { current } => format!("✨ 已是最新版本 v{current}"),
-        UpdateState::Downloading { latest } => format!("正在下载 v{latest}，下载完成后将自动重启..."),
+        UpdateState::Downloading { latest } => {
+            format!("正在下载 v{latest}，下载完成后将自动重启...")
+        }
         UpdateState::Error { message } => format!("❌ 更新失败\n{message}"),
     };
 
@@ -398,9 +399,9 @@ fn update_body(model: &EyePet) -> View {
             View::from(button(UPDATE_CANCEL_ID, "取消").style(cancel_button_style())),
             View::from(button(UPDATE_INSTALL_ID, "立即更新").style(ok_button_style())),
         ],
-        UpdateState::UpToDate { .. } | UpdateState::Error { .. } => vec![
-            View::from(button(UPDATE_OK_ID, "关闭").style(ok_button_style())),
-        ],
+        UpdateState::UpToDate { .. } | UpdateState::Error { .. } => vec![View::from(
+            button(UPDATE_OK_ID, "关闭").style(ok_button_style()),
+        )],
         UpdateState::Checking | UpdateState::Downloading { .. } => {
             vec![] // no buttons while in flight
         }
@@ -417,11 +418,7 @@ fn update_body(model: &EyePet) -> View {
                 .size(18.0)
                 .color(Color::hex("#333333")),
         )
-        .child(
-            text(&body_text)
-                .id("update_body")
-                .size(14.0),
-        );
+        .child(text(&body_text).id("update_body").size(14.0));
 
     if !buttons.is_empty() {
         col = col.child(

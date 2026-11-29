@@ -14,9 +14,7 @@
 use plushie::prelude::*;
 
 use crate::app::paths::asset_path;
-use crate::app::{
-    EyePet, GREETING_START_ID, GREETING_TEXT_ID, PET_DRAG_FAMILY, PET_SPRITE_ID, greeting_text,
-};
+use crate::app::{EyePet, GREETING_START_ID, GREETING_TEXT_ID, PET_SPRITE_ID, greeting_text};
 use crate::domain::cycle::PausedPhase;
 use crate::domain::state::PetState;
 
@@ -40,20 +38,24 @@ const DEFAULT_REST_IMAGE: &str = "angel-wakeup.png";
 /// READS: the model's cycle state, settings, and speech-bubble.
 /// WRITES: nothing.
 ///
-/// The whole window is wrapped in a pointer area, so that the pet can be
-/// picked up anywhere on it. The Electron version does the same with
+/// The whole window is wrapped in a pointer area, so that a double-click
+/// anywhere on it pops the hint. The Electron version does the same with
 /// `#pet-container`, the outermost element of the page
 /// (`web/index.html:208,340`).
+///
+/// The pet is **not** dragged from here. The Electron version listens for
+/// `mousedown` on that element and moves the window by hand
+/// (`web/index.html:340-355`); plushie cannot do that, and the pet window
+/// has a title bar instead, which macOS drags on its own. See
+/// [`crate::app::window::pet_window`].
 ///
 /// Double-clicking anywhere on the window pops a short hint bubble above the
 /// pet -- the same "右键托盘图标查看设置" hint that the Electron version
 /// shows (`web/index.html:333-335,506-512`).
 pub fn pet_view(model: &EyePet) -> View {
     pointer_area(PET_SPRITE_ID)
-        .on_press(PET_DRAG_FAMILY)
         .on_double_click(true)
-        .cursor(CursorStyle::Grab)
-        .a11y(&drag_handle_a11y())
+        .a11y(&pet_a11y())
         .child(bubble_layer(model))
         .into()
 }
@@ -69,10 +71,7 @@ fn bubble_layer(model: &EyePet) -> View {
         PetState::Resting => sprite(model, rest_nod()),
         PetState::Paused => paused(model),
     };
-    let bubble = model
-        .speech_bubble
-        .as_ref()
-        .map(|text| speech_bubble(text));
+    let bubble = model.speech_bubble.as_ref().map(|text| speech_bubble(text));
 
     let mut stack_builder = stack().width(Fill).height(Fill).child(pet);
     if let Some(b) = bubble {
@@ -108,11 +107,7 @@ fn speech_bubble(hint: &str) -> View {
                         .offset(0.0, 2.0)
                         .blur_radius(6.0),
                 )
-                .child(
-                    text(hint)
-                        .size(12.0)
-                        .color(Color::hex("#333333")),
-                ),
+                .child(text(hint).size(12.0).color(Color::hex("#333333"))),
         )
         .into()
 }
@@ -237,15 +232,15 @@ fn paused(model: &EyePet) -> View {
         .into()
 }
 
-/// The accessible name for the pet's drag handle.
+/// The accessible name for the pet.
 ///
 /// READS: nothing.
 /// WRITES: nothing.
 ///
 /// The pet is a picture with no text, so a screen reader would otherwise
 /// announce an unnamed region.
-fn drag_handle_a11y() -> A11y {
-    A11y::new().label("拖动护眼宠物")
+fn pet_a11y() -> A11y {
+    A11y::new().label("护眼宠物")
 }
 
 /// The picture the pet should be showing right now.
