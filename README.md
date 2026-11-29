@@ -232,6 +232,73 @@ release as `EyePet-macos-x86_64.zip` and `EyePet-arm64.zip`. See
 
 ---
 
+## Releasing a new version
+
+GitHub builds and publishes the Release for you. The workflow is
+[`.github/workflows/release.yml`](.github/workflows/release.yml).
+
+### One-time setup (already done in this repository)
+
+1. The workflow file exists and declares `permissions: contents: write`. The
+   default `GITHUB_TOKEN` is read-only; without that line the release job
+   cannot publish or upload assets.
+2. It runs on pushes to `main`, `develop` and `rust-review`, and on any tag
+   matching `v*`. The two build jobs use native runners — `macos-15` for
+   Intel and `macos-latest` for Apple Silicon — so no cross-compilation is
+   involved.
+3. Each build job assembles `dist/EyePet.app` from `build/Info.plist`, the
+   compiled binary, `assets/`, and `build/icon.icns`, signs it ad-hoc with
+   `codesign --sign -`, and zips it as `EyePet-x86_64.zip` or
+   `EyePet-arm64.zip`.
+4. The `release` job waits for both builds and runs **only on tag pushes**
+   (`if: startsWith(github.ref, 'refs/tags/')`). It downloads both zips and
+   attaches them to a Release via `softprops/action-gh-release@v2`.
+
+The asset names are part of the update contract:
+`src/update.rs` picks the zip with `ends_with("x86_64.zip")` or
+`ends_with("arm64.zip")` at compile time. Renaming either zip breaks
+auto-update for that architecture even though the Release still looks fine.
+
+### Every release
+
+1. Bump `version` in `Cargo.toml`, and commit it. `Cargo.lock` updates on the
+   next build; commit that too. The app reads `env!("CARGO_PKG_VERSION")`, so
+   this number is what the update check compares against the release tag.
+2. Make sure the changes you want to ship are pushed. The workflow checks out
+   the tagged commit, **not** the tip of `develop`.
+3. Tag and push the tag:
+
+   ```bash
+   git tag -a v3.1.0 -m "EyePet v3.1.0 — short description"
+   git push origin v3.1.0
+   ```
+
+   Use the same number as `Cargo.toml`, with a leading `v`. A tag for an
+   older version is ignored by the update check: it parses both strings as
+   semver and requires the release to be strictly newer.
+4. Watch the run in the Actions tab. Two build jobs run in parallel, then the
+   release job publishes the Release with both zips attached. A push to a
+   branch builds both zips but does **not** publish a Release.
+
+### How that connects to auto-update
+
+On launch (once every 24 hours) and when the user picks "检查更新", the app
+asks `https://api.github.com/repos/mengbingchen0214/yourPetLovesYourEyes/releases/latest`
+for the newest non-draft, non-prerelease Release. It compares the tag with
+`CARGO_PKG_VERSION`, and if the tag is newer, offers the matching zip. After
+confirmation it downloads the zip to `~/Library/Caches/EyePet/`, unzips it,
+swaps the `.app` into place (keeping the old one briefly as a backup), and
+runs `open` on the new bundle before exiting the old process.
+
+Two consequences worth knowing:
+
+- A Release must be **published, not a draft or prerelease**, or the `latest`
+  endpoint will not return it.
+- The user's machine must be able to reach `api.github.com` and
+  `github.com`; there is no mirror or offline path.
+
+See [docs/SPEC.md](docs/SPEC.md) §2.6 and §4.2 for the product side.
+
 ## Platform strategy
 
 | Architecture | macOS versions | CI runner |

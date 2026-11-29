@@ -391,3 +391,64 @@ fn extract_app(zip_path: &Path, dest_dir: &Path) -> Result<PathBuf, UpdateError>
     }
     Ok(extracted_app)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A newer tag means an update; the same or an older one does not.
+    #[test]
+    fn only_a_strictly_newer_release_counts() {
+        assert!(is_newer("3.0.4", "3.1.0").unwrap());
+        assert!(!is_newer("3.1.0", "3.1.0").unwrap());
+        assert!(!is_newer("3.1.0", "3.0.4").unwrap());
+    }
+
+    /// A malformed version is an error, not a silent "no update".
+    #[test]
+    fn a_bad_version_is_an_error() {
+        assert!(is_newer("3.1.0", "not-a-version").is_err());
+    }
+
+    /// The leading v GitHub puts in tag names is removed before comparison.
+    #[test]
+    fn a_tag_loses_its_v_prefix() {
+        assert_eq!(strip_v_prefix("v3.1.0"), "3.1.0");
+        assert_eq!(strip_v_prefix("3.1.0"), "3.1.0");
+    }
+
+    /// The asset chosen must be the one CI built for this architecture.
+    /// The other architecture's zip and unrelated files are ignored.
+    #[test]
+    fn the_matching_asset_is_picked() {
+        let other = if ARCH_ASSET_SUFFIX == "x86_64.zip" {
+            "EyePet-arm64.zip"
+        } else {
+            "EyePet-x86_64.zip"
+        };
+        let assets: Vec<GhAsset> = [
+            ("README.txt", "https://example.test/readme", 1),
+            (other, "https://example.test/wrong", 2),
+            ("EyePet.tiff", "https://example.test/icon", 3),
+        ]
+        .into_iter()
+        .map(|(name, browser_download_url, size)| GhAsset {
+            name: name.to_string(),
+            browser_download_url: browser_download_url.to_string(),
+            size,
+        })
+        .collect();
+        assert!(pick_matching_asset(&assets).is_none());
+
+        let mut assets = assets;
+        assets.push(GhAsset {
+            name: format!("EyePet-{ARCH_ASSET_SUFFIX}"),
+            browser_download_url: "https://example.test/right".to_string(),
+            size: 4,
+        });
+        assert_eq!(
+            pick_matching_asset(&assets).unwrap().browser_download_url,
+            "https://example.test/right"
+        );
+    }
+}
