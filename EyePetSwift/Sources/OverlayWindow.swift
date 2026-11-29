@@ -1,59 +1,75 @@
 import AppKit
 
-/// The full-screen grey scrim shown during the 20-second rest.
+/// Full-screen rest cover, modelled on the Electron overlay manager.
 ///
-/// The important AppKit facts, each replacing a plushie workaround:
-/// - `orderFront`/`orderOut` show and hide the SAME window. It is never
-///   destroyed, so other windows' identities never change.
-/// - `ignoresMouseEvents = true` makes clicks pass through to the desktop
-///   behind it, which is what `setIgnoreMouseEvents` did in Electron.
-/// - created once at the display's current frame; the level is constant.
+/// Electron created one borderless, always-on-top, mouse-ignoring window per
+/// display. This does the same with AppKit windows. Unlike Electron's
+/// 0.55-alpha grey, this cover is opaque: the point is to stop looking at
+/// work, not to leave it faintly visible underneath.
 final class OverlayWindow {
-    private let window: NSWindow
+    private var windows: [NSWindow] = []
     private var visible = false
 
-    init() {
-        let frame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1920, height: 1080)
-        let w = NSWindow(
-            contentRect: frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        w.contentView = OverlayView(frame: frame)
-        w.level = .floating
-        w.isOpaque = false
-        w.backgroundColor = .clear
-        w.ignoresMouseEvents = true
-        w.isReleasedWhenClosed = false
-        self.window = w
-    }
-
     func show() {
-        // Re-read the frame in case the display setup changed since launch.
-        window.setFrame(NSScreen.main?.frame ?? window.frame, display: false)
-        window.orderFrontRegardless()
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+
+        while windows.count < screens.count {
+            windows.append(Self.makeWindow(for: screens[windows.count]))
+        }
+
+        for (index, screen) in screens.enumerated() {
+            let window = windows[index]
+            window.setFrame(screen.frame, display: false)
+            window.orderFrontRegardless()
+        }
+        for extra in windows.dropFirst(screens.count) {
+            extra.orderOut(nil)
+        }
         visible = true
     }
 
     func hide() {
-        window.orderOut(nil)
+        windows.forEach { $0.orderOut(nil) }
         visible = false
     }
 
     func toggle() {
         visible ? hide() : show()
     }
+
+    private static func makeWindow(for screen: NSScreen) -> NSWindow {
+        let frame = screen.frame
+        let w = NSWindow(
+            contentRect: frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        w.contentView = OverlayView(
+            frame: NSRect(origin: .zero, size: frame.size)
+        )
+        // The pet sits at floating + 1, so it stays visible above the cover.
+        w.level = .floating
+        w.isOpaque = true
+        w.backgroundColor = .clear
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        w.hasShadow = false
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        return w
+    }
 }
 
-/// A grey sheet with a message near the bottom, matching SPEC 2.1.
+/// An opaque, screensaver-like grey sheet with a quiet reminder near the
+/// bottom. The grey is deliberately strong enough to hide what was on screen.
 private final class OverlayView: NSView {
     private let message = NSTextField(labelWithString: "🌿  该让眼睛歇歇啦")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.5, alpha: 0.55).cgColor
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.18, alpha: 1.0).cgColor
         message.font = .systemFont(ofSize: 26, weight: .medium)
         message.textColor = .white
         message.alignment = .center

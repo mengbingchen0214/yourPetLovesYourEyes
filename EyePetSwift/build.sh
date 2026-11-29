@@ -30,8 +30,8 @@ cat > "$OUT/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>EyePet</string>
     <key>CFBundleDisplayName</key><string>护眼Pet</string>
     <key>CFBundleIdentifier</key><string>com.eyepet.swift</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>0.1.0</string>
+    <key>CFBundleShortVersionString</key><string>4.0.0</string>
+    <key>CFBundleVersion</key><string>4.0.0</string>
     <key>CFBundleExecutable</key><string>EyePetSwift</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSUIElement</key><true/>
