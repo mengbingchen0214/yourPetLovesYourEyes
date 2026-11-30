@@ -94,6 +94,10 @@ echo "==> copying resources"
 for f in angel.png angel-wakeup.png angelicon.PNG donation-qrcode.jpeg icon.png; do
     [ -f "$ASSETS/$f" ] && cp "$ASSETS/$f" "$OUT/Contents/Resources/" || true
 done
+# App icon (from Rust-era .icns in build/, covers all Launchpad/Finder sizes)
+BUILD_DIR="$ROOT/build"
+[ -f "$BUILD_DIR/icon.icns" ] && cp "$BUILD_DIR/icon.icns" "$OUT/Contents/Resources/icon.icns" || \
+    echo "(warning: icon.icns not found at $BUILD_DIR/icon.icns — Finder/Launchpad will show default icon)"
 
 # ── Info.plist ─────────────────────────────────────────────────────────
 cat > "$OUT/Contents/Info.plist" <<PLIST
@@ -107,6 +111,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
     <key>CFBundleVersion</key><string>${APP_VERSION}</string>
     <key>CFBundleExecutable</key><string>EyePetSwift</string>
+    <key>CFBundleIconFile</key><string>icon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSUIElement</key><true/>
     <key>LSMinimumSystemVersion</key><string>${PLIST_OS}</string>
