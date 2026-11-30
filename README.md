@@ -6,7 +6,7 @@ A native **Swift + AppKit** menubar app for macOS. No Electron, no Chromium,
 no embedded runtime — the whole thing is compiled straight into an `.app`
 bundle.
 
-Version: **4.0.0** (rewritten from the Rust/plushie version)
+Version: **4.0.5** (Swift + AppKit, current. Rewritten from Rust/plushie in v4.0.0)
 
 ## Features
 
@@ -25,8 +25,8 @@ GitHub Actions builds both architectures natively and publishes them as `.zip`:
 
 | Asset | Minimum macOS | CI runner |
 |---|---|---|
-| `EyePet-x86_64.zip` (Intel) | **14+** | `macos-14` |
-| `EyePet-arm64.zip` (Apple Silicon) | **14+** | `macos-latest` |
+| `EyePet-x86_64.zip` (Intel) | **15+** | `macos-13` (compile target 13.0, LSMinimumSystemVersion gate 15.0) |
+| `EyePet-arm64.zip` (Apple Silicon) | **26+** | `macos-latest` |
 
 Head over to the
 [Releases page](https://github.com/mengbingchen0214/yourPetLovesYourEyes/releases)
@@ -34,16 +34,16 @@ and grab the zip for your Mac.
 
 ## Build from source
 
-Needs **macOS + Swift 5.9+**. The repo uses plain `swiftc` — no SwiftPM,
+Needs **macOS 15+ (Intel)** or latest macOS (Apple Silicon). The repo uses plain `swiftc` — no SwiftPM,
 no Xcode project, no external build tooling.
 
 ```bash
-# Auto-detect host arch + OS (local dev)
-bash EyePetSwift/build.sh
+# Auto-detect host arch + SDK default (local dev on your own Mac)
+bash EyePetSwift/build.sh auto
 
-# Target a specific arch (same as CI uses)
-bash EyePetSwift/build.sh intel   # x86_64, macOS 14
-bash EyePetSwift/build.sh arm64   # aarch64, macOS 14
+# Match CI configuration
+bash EyePetSwift/build.sh intel   # x86_64, compile target 13.0, plist gate 15.0
+bash EyePetSwift/build.sh arm64   # aarch64, compile target 26.0, plist gate 26.0
 ```
 
 The bundle lands at `EyePetSwift/build/EyePetSwift.app`. Double-click, or:
@@ -76,28 +76,37 @@ build/                   icon.iconset + icon.icns (shared by both builds)
 ## Release a new version
 
 ```bash
-# 1. Bump CFBundleShortVersionString/CFBundleVersion inside
-#    EyePetSwift/build.sh (the Info.plist template), commit.
-
-# 2. Tag & push:
-git tag v4.0.1
-git push origin v4.0.1
+# 1. Tag & push. build.sh reads the version from git describe, so no
+#    manual CFBundleShortVersionString bumps needed anywhere.
+git tag v4.0.6
+git push origin v4.0.6
 ```
 
 The workflow at `.github/workflows/release.yml` takes care of the rest:
-both Intel and arm64 runners build `.app`, zip them, and publish a GitHub
-Release with the two assets attached.
+Intel runner (`macos-13`) compiles x86_64 against target 13.0 / plist gate 15.0;
+Apple Silicon runner (`macos-latest`) compiles arm64 against target 26.0 / plist gate 26.0;
+both zip and publish to the GitHub Release.
 
 Pushing to `main` also triggers CI as a smoke test (builds both zips but
 skips the Release — no tag).
 
 ## Platform strategy
 
-Intel Macs are pinned to macOS 14 — it is the oldest runner GitHub still
-provides, and 14 is Intel's "forever OS" anyway. Apple Silicon runners
-use `macos-latest` to pick up whatever Apple ships this quarter. Both
-compiles target `-arch-apple-macosx14.0` so the binary will run on any
-14+ Mac of that arch.
+GitHub's last Intel runner is `macos-13` (macOS 13 SDK). We compile
+x86_64 against `-target x86_64-apple-macosx13.0` so the runner SDK is
+always satisfied, but we also set `LSMinimumSystemVersion=15.0` in
+Info.plist — the binary would run on macOS 13 but we intentionally
+gated it because EyePet's windowing and menu bar interactions were
+only verified on macOS 15+. Apple Silicon runners use `macos-latest`
+(whatever macOS Apple ships that quarter) with `-target aarch64-apple-macosx26.0`
+and `LSMinimumSystemVersion=26.0` in plist — target and gate match
+since the runner SDK always covers both.
+
+> **Why separate compile target and runtime gate?**
+> Swift (and clang) reject a `-target` higher than the runner's SDK.
+> But nothing stops us from shipping a binary compiled on macOS 13 SDK
+> that refuses to launch on old OSes — the plist gate enforces that at
+> launch time before any code runs.
 
 ## History
 
@@ -109,9 +118,8 @@ compiles target `-arch-apple-macosx14.0` so the binary will run on any
 | 3.x | Rust + plushie + Phase 3 auto-update | Verified working on Intel macOS 15 |
 | **4.x** | **Swift + AppKit** | **Current. Same binary, fewer moving parts.** |
 
-The old Rust sources live in git history (checkout the `rust-review` or
-`main` branches if you need them). They have been removed from HEAD to
-keep the working tree small.
+The old Rust sources live in the `develop` and `rust-review` branches.
+They have been removed from HEAD to keep the working tree small.
 
 ## License
 
