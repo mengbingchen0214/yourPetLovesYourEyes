@@ -6,7 +6,7 @@ A native **Swift + AppKit** menubar app for macOS. No Electron, no Chromium,
 no embedded runtime — the whole thing is compiled straight into an `.app`
 bundle.
 
-Version: **4.0.5** (Swift + AppKit, current. Rewritten from Rust/plushie in v4.0.0)
+Version: **4.1.0** (Swift + AppKit, current. Rewritten from Rust/plushie in v4.0.0)
 
 ## Features
 
@@ -75,20 +75,47 @@ build/                   icon.iconset + icon.icns (shared by both builds)
 
 ## Release a new version
 
+### Version number resolution
+
+`build.sh` resolves `CFBundleShortVersionString` in this order:
+
+| Priority | Source | Example | Notes |
+|---|---|---|---|
+| 1 | `EYEPET_VERSION` env var | `EYEPET_VERSION=4.1.1 bash build.sh` | Overrides everything |
+| 2 | `GITHUB_REF_NAME` (CI) | tag push → `v4.1.1` stripped to `4.1.1` | CI workflow sets this |
+| 3 | `git describe --tags --exact-match` | only if HEAD **is** a tag | No fallback — untagged commits get the hardcoded default |
+| 4 | `CURRENT_VERSION` in build.sh | `4.1.0` | Edit this for local dev builds |
+
+> **Why `--exact-match`?** The old `git describe --tags --always` produced
+> noise like `4.0.5-15-g19aa7e51` on untagged commits, which breaks semver
+> comparison in the auto-updater. Untagged commits on the main branch
+> just show the hardcoded `CURRENT_VERSION` — clean and predictable.
+
+### Step-by-step release
+
 ```bash
-# 1. Tag & push. build.sh reads the version from git describe, so no
-#    manual CFBundleShortVersionString bumps needed anywhere.
-git tag v4.0.6
-git push origin v4.0.6
+# 1. Bump the hardcoded default in build.sh
+vim EyePetSwift/build.sh
+#    CURRENT_VERSION="4.1.0"  →  CURRENT_VERSION="4.2.0"
+
+# 2. Commit & tag
+git add EyePetSwift/build.sh
+git commit -m "chore(release): bump to v4.2.0"
+git tag -a v4.2.0 -m "v4.2.0 — what changed"
+
+# 3. Push. Tag triggers the full CI + Release workflow.
+git push origin develop     # your dev branch
+git push origin main        # optional — also triggers CI (no release gate)
+git push origin v4.2.0      # this is what builds and publishes
 ```
 
 The workflow at `.github/workflows/release.yml` takes care of the rest:
 Intel runner (`macos-13`) compiles x86_64 against target 13.0 / plist gate 15.0;
 Apple Silicon runner (`macos-latest`) compiles arm64 against target 26.0 / plist gate 26.0;
-both zip and publish to the GitHub Release.
+both zip and publish to the GitHub Release via `softprops/action-gh-release`.
 
 Pushing to `main` also triggers CI as a smoke test (builds both zips but
-skips the Release — no tag).
+skips the Release — gated by `startsWith(ref, 'refs/tags/')`).
 
 ## Platform strategy
 
