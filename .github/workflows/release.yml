@@ -54,7 +54,11 @@ jobs:
           path: dist-arm64
       - name: Zip bundle
         run: |
-          cd dist-arm64 && zip -r ../EyePet-arm64.zip EyePetSwift.app
+          # download-artifact@v5 flattens — contents land directly in dist-arm64/
+          # without the EyePetSwift.app wrapper.  Re-wrap then zip.
+          mkdir -p EyePet-arm64-tmp/EyePetSwift.app
+          cp -R dist-arm64/* EyePet-arm64-tmp/EyePetSwift.app/
+          cd EyePet-arm64-tmp && zip -r ../EyePet-arm64.zip EyePetSwift.app
           cd .. && ls -la *.zip
       - uses: softprops/action-gh-release@v2
         with:
