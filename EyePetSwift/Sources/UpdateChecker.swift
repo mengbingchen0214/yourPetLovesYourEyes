@@ -60,7 +60,15 @@ final class UpdateChecker {
         do {
             let release = try await fetchLatest()
             guard UpdateConfig.isNewer(remoteTag: release.tagName, currentVersion: currentVersion) else {
-                return  // up to date — silent when not forced
+                if force {
+                    let alert = NSAlert()
+                    alert.messageText = "已是最新版本"
+                    alert.informativeText = "当前版本 \(currentVersion)，没有可用更新。"
+                    alert.alertStyle = .informational
+                    alert.addButton(withTitle: "好")
+                    alert.runModal()
+                }
+                return
             }
             guard let asset = UpdateConfig.pickAsset(from: release.assets) else {
                 if force { showError(UpdateError.noMatchingAsset) }

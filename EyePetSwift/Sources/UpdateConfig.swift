@@ -28,26 +28,16 @@ enum UpdateConfig {
     // MARK: - Decodable
 
     /// Lightweight release struct — we only need tag, body and assets.
+    /// `.convertFromSnakeCase` maps GitHub's snake_case keys automatically.
     struct ReleaseInfo: Decodable {
         let tagName: String
         let body: String
         let assets: [Asset]
-
-        enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name"
-            case body
-            case assets
-        }
     }
 
     struct Asset: Decodable {
         let name: String
         let browserDownloadUrl: URL
-
-        enum CodingKeys: String, CodingKey {
-            case name
-            case browserDownloadUrl = "browser_download_url"
-        }
     }
 
     // MARK: - Semver

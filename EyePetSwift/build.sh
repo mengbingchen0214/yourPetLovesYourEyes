@@ -34,17 +34,27 @@ ARCH_ARG="${1:-auto}"
 COMPILE_TARGET_OS="${2:-}"
 PLIST_MIN_OS_OVERRIDE="${3:-}"
 
-# ── Version from env or git (falls back to 4.0.0) ────────────────────
+# ── Version resolution ─────────────────────────────────────────────────
+# Precedence: env > GitHub tag > git describe (tagged only) > fallback.
+# We deliberately DO NOT fall back to `git describe --tags --always` on
+# a non-tag commit — that produces "4.0.5-15-g19aa7e51" noise strings
+# that break semver comparison in the updater. Untagged commits on the
+# main branch just get the hardcoded CURRENT_VERSION below.
+CURRENT_VERSION="4.1.0"
+
 FULL_VERSION="${EYEPET_VERSION:-}"
 if [ -z "$FULL_VERSION" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
   FULL_VERSION="$GITHUB_REF_NAME"
 fi
 if [ -z "$FULL_VERSION" ] && command -v git >/dev/null 2>&1; then
-  FULL_VERSION="$(git describe --tags --always 2>/dev/null || echo unknown)"
+  # Only use git describe when HEAD actually has a tag (clean output).
+  if git describe --tags --exact-match >/dev/null 2>&1; then
+    FULL_VERSION="$(git describe --tags --exact-match)"
+  fi
 fi
 APP_VERSION="${FULL_VERSION#v}"
-if [ "$APP_VERSION" = "unknown" ] || [ -z "$APP_VERSION" ]; then
-  APP_VERSION="4.0.0"
+if [ -z "$APP_VERSION" ]; then
+  APP_VERSION="$CURRENT_VERSION"
 fi
 
 # ── Resolve arch + defaults ────────────────────────────────────────────
