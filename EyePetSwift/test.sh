@@ -15,6 +15,9 @@ swiftc -O \
     "$ROOT/EyePetSwift/Sources/PetConfig.swift" \
     "$ROOT/EyePetSwift/Sources/Shortcut.swift" \
     "$ROOT/EyePetSwift/Sources/CycleController.swift" \
+    "$ROOT/EyePetSwift/Sources/OverlayOpacityConfig.swift" \
+    "$ROOT/EyePetSwift/Sources/IntervalConfig.swift" \
+    "$ROOT/EyePetSwift/Sources/UpdateConfig.swift" \
     "$ROOT/EyePetSwift/Tests/main.swift" \
     -o "$BIN"
 

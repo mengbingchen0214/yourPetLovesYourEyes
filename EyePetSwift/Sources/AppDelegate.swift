@@ -15,7 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let overlay = OverlayWindow()
     // Short cycles when testing (EYEPET_TEST_CYCLE=1), real 20/20/20 otherwise.
     private let cycle = CycleController(
-        workSeconds: ProcessInfo.processInfo.environment["EYEPET_TEST_CYCLE"] == "1" ? 3 : 20 * 60,
+        workSeconds: ProcessInfo.processInfo.environment["EYEPET_TEST_CYCLE"] == "1"
+            ? 3 : IntervalConfig.toSeconds(IntervalConfig.loadMinutes()),
         restSeconds: ProcessInfo.processInfo.environment["EYEPET_TEST_CYCLE"] == "1" ? 2 : 20
     )
 
@@ -25,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overlayEnabled = true
     private var soundEnabled = UserDefaults.standard.bool(forKey: Key.soundEnabled)
     private weak var soundMenuItem: NSMenuItem?
+    private weak var overlayEnabledMenuItem: NSMenuItem?
+    private weak var opacityMenuItem: NSMenuItem?
+    private weak var intervalSubmenu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Electron shows a countdown beside the icon via tray.setTitle, so the
@@ -57,6 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotKey.activate()
         hotKey.register()
+
+        // Silent, throttle-gated check on launch (UpdateChecker handles UI)
+        Task { @MainActor in
+            await UpdateChecker.checkAndOfferUpdate()
+        }
     }
 
     private func buildMenu() -> NSMenu {
@@ -65,8 +74,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .target = self
         menu.addItem(withTitle: "暂停/继续", action: #selector(togglePause), keyEquivalent: "")
             .target = self
-        menu.addItem(withTitle: "遮罩开关", action: #selector(toggleOverlayEnabled), keyEquivalent: "")
-            .target = self
+        let overlay = menu.addItem(
+            withTitle: overlayEnabledTitle,
+            action: #selector(toggleOverlayEnabled),
+            keyEquivalent: ""
+        )
+        overlay.target = self
+        overlayEnabledMenuItem = overlay
+
+        let opacity = menu.addItem(
+            withTitle: opacityTitle,
+            action: #selector(toggleOpacity),
+            keyEquivalent: ""
+        )
+        opacity.target = self
+        opacityMenuItem = opacity
+
         let sound = menu.addItem(
             withTitle: soundTitle,
             action: #selector(toggleSound),
@@ -74,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         sound.target = self
         soundMenuItem = sound
+
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(makeIntervalSubmenu())
 
         menu.addItem(NSMenuItem.separator())
         let personalize = NSMenuItem(title: "个性化", action: nil, keyEquivalent: "")
@@ -91,10 +117,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "☕ 支持开发者", action: #selector(showDonation), keyEquivalent: "")
             .target = self
+
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdate), keyEquivalent: "")
+            .target = self
+
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "退出", action: #selector(quit), keyEquivalent: "q")
             .target = self
         return menu
+    }
+
+    // MARK: - Menu item title helpers
+
+    private var overlayEnabledTitle: String {
+        overlayEnabled ? "休息时遮罩：开" : "休息时遮罩：关"
+    }
+
+    private var opacityTitle: String {
+        // index 0 = 半透明, 1 = 不透明 — 用户缩写为 "半透"/"不透"
+        OverlayOpacityConfig.currentIndex() == 0 ? "遮罩透明度：半透" : "遮罩透明度：不透"
+    }
+
+    // MARK: - Interval submenu
+
+    private func makeIntervalSubmenu() -> NSMenuItem {
+        let item = NSMenuItem(title: "提醒间隔", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        let currentIdx = IntervalConfig.currentIndex()
+        for (index, minutes) in IntervalConfig.validMinutes.enumerated() {
+            let mi = NSMenuItem(title: "\(minutes) 分钟", action: #selector(pickInterval(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.tag = index
+            mi.state = (index == currentIdx) ? .on : .off
+            sub.addItem(mi)
+        }
+        item.submenu = sub
+        intervalSubmenu = sub
+        return item
+    }
+
+    @objc private func pickInterval(_ sender: NSMenuItem) {
+        let index = sender.tag
+        guard index >= 0, index < IntervalConfig.validMinutes.count else { return }
+        let minutes = IntervalConfig.validMinutes[index]
+        IntervalConfig.saveMinutes(minutes)
+        cycle.configureWorkSeconds(IntervalConfig.toSeconds(minutes))
+        refreshIntervalChecks()
+    }
+
+    private func refreshIntervalChecks() {
+        guard let sub = intervalSubmenu else { return }
+        let current = IntervalConfig.currentIndex()
+        for (i, item) in sub.items.enumerated() {
+            item.state = (i == current) ? .on : .off
+        }
     }
 
     /// The countdown lives beside the menu bar icon, always visible without
@@ -178,6 +255,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleOverlayEnabled() {
         overlayEnabled.toggle()
         if !overlayEnabled { overlay.hide() }
+        overlayEnabledMenuItem?.title = overlayEnabledTitle
+    }
+
+    @objc private func toggleOpacity() {
+        let current = OverlayOpacityConfig.currentIndex()
+        let next = (current == 0) ? 1 : 0
+        OverlayOpacityConfig.saveIndex(next)
+        overlay.setOpacity(CGFloat(OverlayOpacityConfig.presets[next]))
+        opacityMenuItem?.title = opacityTitle
     }
 
     @objc private func toggleSound() {
@@ -250,6 +336,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showDonation() {
         donation.show()
+    }
+
+    @objc private func checkForUpdate() {
+        Task { @MainActor in
+            await UpdateChecker.checkAndOfferUpdate(force: true)
+        }
     }
 
     @objc private func quit() {
