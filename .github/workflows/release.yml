@@ -9,28 +9,6 @@ permissions:
   contents: write
 
 jobs:
-  # ── Intel (x86_64): macos-13 runner = last Intel runner GitHub provides.
-  # macos-13 SDK is too old to target macOS 15 directly, so we compile
-  # -target x86_64-apple-macosx13.0 (compile floor, runner supports it)
-  # but set LSMinimumSystemVersion=15.0 in Info.plist (runtime gate).
-  # Result: binary is built on macos-13 SDK but refuses to launch on < 15.
-  build-macos-intel:
-    name: build-macos-intel
-    runs-on: macos-13
-    steps:
-      - uses: actions/checkout@v5
-      - name: Runner SDK info
-        run: |
-          echo "==> xcodebuild:"; xcodebuild -version
-          echo "==> macosx SDK:"; xcrun --sdk macosx --show-sdk-path; xcrun --sdk macosx --show-sdk-version
-          echo "==> swiftc:"; swiftc --version
-      - name: Build .app
-        run: bash EyePetSwift/build.sh intel
-      - uses: actions/upload-artifact@v5
-        with:
-          name: EyePet-macos-intel
-          path: EyePetSwift/build/EyePetSwift.app
-
   # ── Apple Silicon (arm64): macos-latest runner = macOS 26.
   # -target aarch64-apple-macosx26.0, LSMinimumSystemVersion=26.0.
   build-macos-arm64:
@@ -45,40 +23,53 @@ jobs:
           name: EyePet-macos-arm64
           path: EyePetSwift/build/EyePetSwift.app
 
+  # ── Intel (x86_64): DISABLED until GitHub provides a non-Queued Intel runner.
+  # The last Intel runner `macos-13` is perpetually busy.
+  # Users on Intel Macs can build locally with `bash EyePetSwift/build.sh intel`.
+  # To re-enable, delete the next block and restore it to be a normal job
+  # with `runs-on: macos-13`, `needs:` + artifact download in the release job.
+  #
+  # build-macos-intel:
+  #   name: build-macos-intel
+  #   runs-on: macos-13
+  #   steps:
+  #     - uses: actions/checkout@v5
+  #     - name: Build .app
+  #       run: bash EyePetSwift/build.sh intel
+  #     - uses: actions/upload-artifact@v5
+  #       with:
+  #         name: EyePet-macos-intel
+  #         path: EyePetSwift/build/EyePetSwift.app
+
   # ── Zip + Release ────────────────────────────────────────────────────
   release:
     name: release
-    needs: [build-macos-intel, build-macos-arm64]
+    needs: [build-macos-arm64]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: EyePet-macos-intel
-          path: dist-intel
-      - uses: actions/download-artifact@v5
-        with:
           name: EyePet-macos-arm64
           path: dist-arm64
-      - name: Zip both bundles
+      - name: Zip bundle
         run: |
-          cd dist-intel && zip -r ../EyePet-x86_64.zip EyePetSwift.app
-          cd ../dist-arm64 && zip -r ../EyePet-arm64.zip EyePetSwift.app
+          cd dist-arm64 && zip -r ../EyePet-arm64.zip EyePetSwift.app
           cd .. && ls -la *.zip
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            EyePet-x86_64.zip
             EyePet-arm64.zip
           generate_release_notes: true
           body: |
             **EyePet ${{ github.ref_name }}** — Swift AppKit
 
             Downloads:
-            - `EyePet-x86_64.zip` — macOS Intel, **15+** (-target x86_64-apple-macosx13.0,
-              LSMinimumSystemVersion=15.0, built on GitHub `macos-13`)
             - `EyePet-arm64.zip` — macOS Apple Silicon, **26+** (-target aarch64-apple-macosx26.0,
               LSMinimumSystemVersion=26.0, built on GitHub `macos-latest`)
+
+            Intel users: build locally with `bash EyePetSwift/build.sh intel`
+            (macOS 15+, -target x86_64-apple-macosx13.0, LSMinimumSystemVersion=15.0).
 
             Features: tray + pet window + rest overlay, 20/20/20 cycle, custom
             pet image, speech bubble, donation dialog, LSUIElement (no Dock).
