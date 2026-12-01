@@ -46,6 +46,14 @@ final class OverlayWindow {
         }
     }
 
+    /// Switch the background alpha on all existing overlay views.
+    /// Called from the menu when the user toggles presets.
+    func setOpacity(_ alpha: CGFloat) {
+        for window in windows {
+            (window.contentView as? OverlayView)?.setBackgroundAlpha(alpha)
+        }
+    }
+
     private static func makeWindow(for screen: NSScreen) -> NSWindow {
         let frame = screen.frame
         let w = NSWindow(
@@ -55,7 +63,8 @@ final class OverlayWindow {
             defer: false
         )
         w.contentView = OverlayView(
-            frame: NSRect(origin: .zero, size: frame.size)
+            frame: NSRect(origin: .zero, size: frame.size),
+            alpha: CGFloat(OverlayOpacityConfig.loadAlpha())
         )
         // The pet sits at floating + 1, so it stays visible above the cover.
         w.level = .floating
@@ -69,16 +78,18 @@ final class OverlayWindow {
     }
 }
 
-/// An opaque, screensaver-like grey sheet with a quiet reminder near the
-/// bottom. The grey is deliberately strong enough to hide what was on screen.
+/// A grey rest sheet whose background alpha is user-configurable
+/// (半透明 0.55 for dim, 不透明 1.0 for full blackout).
 private final class OverlayView: NSView {
     private let message = NSTextField(labelWithString: "🌿  该让眼睛歇歇啦")
     private let greeting = NSTextField(labelWithString: PetConfig.defaultGreeting)
+    private var backgroundAlpha: CGFloat = 1.0
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, alpha: CGFloat = 1.0) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(calibratedWhite: 0.18, alpha: 1.0).cgColor
+        self.backgroundAlpha = alpha
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.18, alpha: alpha).cgColor
         message.font = .systemFont(ofSize: 26, weight: .medium)
         message.textColor = .white
         message.alignment = .center
@@ -99,6 +110,13 @@ private final class OverlayView: NSView {
 
     func setGreeting(_ text: String) {
         greeting.stringValue = text
+    }
+
+    /// Update the background tint alpha. Called when the user toggles
+    /// presets from the menu; the overlay may or may not be visible.
+    func setBackgroundAlpha(_ alpha: CGFloat) {
+        backgroundAlpha = alpha
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.18, alpha: alpha).cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
