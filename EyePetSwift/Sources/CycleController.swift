@@ -61,13 +61,25 @@ final class CycleController: CycleControlling {
     var onPhaseChange: ((CyclePhase) -> Void)?
     var onTick: ((Int, CyclePhase) -> Void)?
 
-    private let workSeconds: Int
+    private var workSeconds: Int
     private let restSeconds: Int
 
     init(workSeconds: Int = 20 * 60, restSeconds: Int = 20) {
         self.workSeconds = workSeconds
         self.restSeconds = restSeconds
         self.remaining = workSeconds
+    }
+
+    /// Update the work-phase duration. When called during the work phase
+    /// we clamp `remaining` to the new ceiling so the next tick doesn't
+    /// carry over stale time; during rest the change takes effect on the
+    /// next cycle naturally. Paused state is preserved.
+    func configureWorkSeconds(_ seconds: Int) {
+        workSeconds = max(1, seconds)
+        if phase == .work, remaining > workSeconds {
+            remaining = workSeconds
+            fireTick()
+        }
     }
 
     func start() {
