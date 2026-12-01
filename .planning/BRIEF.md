@@ -1,48 +1,40 @@
-# EyePet — Electron → plushie (Rust) Migration
+# EyePet — Swift + AppKit
 
-**One-liner**: Rewrite the EyePet desktop pet app in Rust on the plushie GUI framework, replacing Electron's Chromium bundle with the iced-based native renderer.
+**One-liner**: 一只桌面宠物提醒你每 20 分钟休息眼睛（20-20-20 法则），原生 Mac AppKit 实现，托盘常驻。
 
-> Supersedes the abandoned Tauri attempt, archived in `BRIEF.tauri-archived.md` / `ROADMAP.tauri-archived.md`.
+## 演进
 
-## Problem
+1. **Electron** (v1.x) — ~200MB，npm toolchain 烂
+2. **Rust + plushie** (v3.x) — 原生但框架 pre-1.0，维护负担
+3. **Swift + AppKit** (v4.x, 当前) — 纯 `swiftc` 构建，零第三方依赖，无 SwiftPM 无 Xcode 项目
 
-EyePet is a tiny desktop utility (~1600 lines of JS) that ships as a ~200MB Electron binary because it bundles an entire Chromium browser. Every release ships a browser to draw two PNG images and a countdown. The npm toolchain also fights itself: `npm install` crashes with `Cannot read properties of null (reading 'matches')` because Arborist cannot parse pnpm's symlinked virtual store.
+## 核心功能（已完成）
 
-## Why plushie
+- 每 20 分钟提醒休息，休息期 20 秒
+- 多屏全屏遮罩（遍历 NSScreen.screens）
+- 无边框透明宠物窗口（200×260，88% 不透明度，可拖拽）
+- 托盘菜单（左键弹出）：倒计时、暂停/继续、遮罩开关、个性化（5 项）、捐赠、退出
+- 自定义睡觉图 / 休息图 / 托盘图标 / App 图标 / 问候语
+- 捐赠窗口 + QR 码
+- 全局热键 `⌘?` 暂停/继续，`⌘⇧E` 显示/隐藏宠物
+- GitHub Actions CI（Intel macos-13 + arm64 macos-latest）
 
-plushie is a native GUI framework whose renderer is built on iced — a Rust immediate-mode GUI library. No webview, no Chromium. The app is a normal native binary.
+## 技术约束
 
-- **Renderer is a precompiled binary** — no Rust toolchain needed to *run* a plushie app
-- **Direct mode** — in the Rust SDK the renderer embeds into the app process: one binary, no subprocess, no wire encoding
-- **Multi-window** — the view declares windows; the framework manages them
-- **Testing** — `TestSession` gives headless tests with no display server
-- **Already proven on this machine** — `try_plushie` runs the stock renderer, 35/35 headless tests green
+- 纯 `swiftc` 构建，无 SwiftPM，无 Xcode 项目
+- 零第三方依赖：Foundation + AppKit + Carbon(EventHotKeyInstall)
+- 配置：UserDefaults 存偏好，`~/Library/Application Support/EyePet/` 存用户图片
+- 测试：headless Foundation-only 纯逻辑测试（`Tests/main.swift` + `test.sh`）
+- CI：`.app` bundle 手动组装（Info.plist + Resources + ad-hoc codesign）
 
-### The tray problem, and why direct mode solves it
+## 待实现（Phase 6）
 
-plushie exposes no system-tray API. Neither does iced. macOS's `NSStatusItem` is available through the `tray` crate (which uses `objc2-app-kit` directly — its `iced` dependency is dev-only, so it does not conflict with plushie's `plushie-iced` fork).
+| 功能 | 计划 |
+|------|------|
+| 遮罩透明度切换（半透明/不透明） | 06-01-PLAN.md |
+| 可配置提醒间隔（15/20/30/45/60 min） | 06-02-PLAN.md |
+| 自动更新（GitHub Releases + semver + 下载替换） | 06-03-PLAN.md |
 
-But `NSStatusItem` must be created on the main thread, and in **direct mode the app and the renderer share one process and one main thread**. In wire mode the renderer is a separate process and the tray would have to cross the wire protocol. Direct mode is therefore the only route where the tray works naturally — which is why this migration targets the Rust SDK rather than the TypeScript SDK.
+## 商业化
 
-## Success Criteria
-
-- [ ] All existing features preserved: pet window, overlay, tray, drag, customization, donation
-- [ ] Native menu bar item on macOS, replacing the Electron tray
-- [ ] Binary size well under 100MB (Electron is ~200MB)
-- [ ] Headless tests run with no display server
-- [ ] `cargo clippy -- -D warnings` clean — the same gate as `gleam build --warnings-as-errors`
-- [ ] Domain logic (state machine, timers, config) has no GUI dependency and is unit-tested in isolation
-
-## Constraints
-
-- **Direct mode only.** Wire mode forfeits the main-thread tray and buys crash isolation we do not need.
-- **GDLTDD.** Domain logic is built doc-led: `//!` module docs naming the plan item, `///` on every type/field/function, `todo!()` bodies, `cargo clippy -- -D warnings` as the design-gap probe. Fill one body, compile, repeat.
-- **The Rust SDK is pre-1.0.** Pin `plushie = "=0.7.1"` exactly. `plushie::RENDERER_VERSION` warns on mismatch.
-- **Do not delete the Electron implementation** until the Rust app is feature-complete. It stays the reference for behaviour and the source of the ported logic.
-
-## Out of Scope
-
-- No new features — pure migration
-- The web landing page and the Python image-processing backend are untouched
-- Windows and Linux — the tray work is macOS-specific; other platforms get the pet window and overlay, and the tray is deferred
-- No code signing / notarization setup (can be added later)
+免费桌面端 → 小红书内容 → 微信私域 → 付费 Q 版宠物图定制（19.9 元/张）

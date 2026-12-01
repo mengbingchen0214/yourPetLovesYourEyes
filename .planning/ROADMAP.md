@@ -1,70 +1,28 @@
-# Roadmap: EyePet Electron → plushie (Rust) Migration
+# Roadmap: EyePet — Swift + AppKit
 
-## Overview
+## 现状
 
-Rewrite the EyePet desktop app in Rust on the plushie GUI framework, in direct mode. The domain logic (state machine, timers, config) is ported GUI-free and unit-tested; the view layer is rebuilt as plushie windows; macOS gets a native `NSStatusItem` menu bar item via the `tray` crate.
+Swift 版 EyePet 已重写完成 Phase 1-4（对应 Rust 版 Phase 1-4），功能对齐 Electron 原版 + 额外完善（捐赠窗口资源检测、个性化完整 5 项、问候语在遮罩上）。当前 SPEC.md 的 Phase 5-6 待实现。
 
-Phases 1–2 are **GDLTDD**: design in doc comments and types first, `todo!()` bodies, `cargo clippy -- -D warnings` as the design-gap probe, then fill one body at a time until green.
+## 已完成
 
-## Phases
+| Phase | 内容 | 状态 |
+|-------|------|------|
+| Phase 1-4 | 护眼提醒、桌面宠物、个性化设置、托盘菜单（完整 5 项）、捐赠窗口、GitHub Actions CI | ✅ 已完成（SPEC.md 第 172-182 行） |
 
-- [ ] **Phase 1: Domain skeleton** — GDLTDD skeleton of the domain layer; zero working lines
-- [ ] **Phase 2: Domain logic** — Fill the skeleton; state machine, timers, config green and tested
-- [ ] **Phase 3: plushie view layer** — Pet window, overlay windows, drag, greeting
-- [ ] **Phase 4: macOS tray** — `NSStatusItem` menu bar item with countdown and menu actions
-- [ ] **Phase 5: Polish & packaging** — Customization dialogs, donation, updater, CI
+## 待实现（Phase 6 — Swift 功能增强）
 
-## Phase Details
+按 PLAN 顺序执行，每个 PLAN 独立、可验证：
 
-### Phase 1: Domain skeleton
-**Goal**: Every domain type, relation and function exists with docs and `todo!()` bodies, and `cargo clippy -- -D warnings` names exactly the unimplemented list.
-**Depends on**: Nothing (first phase)
-**Plans**: 1 plan
+| PLAN | 功能 | 难度 | 文件 |
+|------|------|------|------|
+| 06-01 | 遮罩窗口透明度切换（半透明 / 不透明） | 轻 | OverlayOpacityConfig.swift + OverlayWindow + AppDelegate 菜单 |
+| 06-02 | 可配置提醒间隔（15/20/30/45/60 分钟） | 中 | IntervalConfig.swift + CycleController.configure() + AppDelegate 菜单 |
+| 06-03 | 自动更新（GitHub Releases + semver + 下载 + 替换 + 重启） | 重 | UpdateConfig.swift + UpdateChecker.swift + AppDelegate 菜单 |
 
-Plans:
-- [ ] 05-01: GDLTDD skeleton — `domain/` module tree, types, signatures, `todo!()` bodies, tests written against the signatures
+## 执行规则
 
-### Phase 2: Domain logic
-**Goal**: The state machine, cycle timers, and config storage work headlessly, with tests green.
-**Depends on**: Phase 1
-**Plans**: 2 plans
-
-Plans:
-- [ ] 05-02: Fill the state machine and cycle timer bodies — `Greeting/Sleeping/Resting/Paused` transitions, pause/resume, progress ticks
-- [ ] 05-03: Fill config persistence and the countdown formatter; domain layer fully green
-
-### Phase 3: plushie view layer
-**Goal**: A running native app: transparent frameless always-on-top pet, fullscreen overlay per monitor, drag-to-move, greeting state.
-**Depends on**: Phase 2
-**Plans**: 2 plans
-
-Plans:
-- [ ] 05-04: Plushie app skeleton — `App` impl, window declarations, the two windows (pet + overlay), `view` wiring to the domain
-- [ ] 05-05: Wire the domain into plushie — timers as subscriptions, drag, overlay show/hide, image swap
-
-### Phase 4: macOS tray
-**Goal**: A native menu bar item showing the countdown, with the full menu: show/hide pet, pause/resume, overlay toggle, personalization, donation, quit.
-**Depends on**: Phase 3
-**Plans**: 1 plan
-
-Plans:
-- [ ] 05-06: `tray` crate integration — `NSStatusItem` on the main thread in direct mode, menu items dispatching domain commands, live countdown in the title
-
-### Phase 5: Polish & packaging
-**Goal**: Feature parity with the Electron app, plus a release pipeline.
-**Depends on**: Phase 4
-**Plans**: 2 plans
-
-Plans:
-- [ ] 05-07: Customization and donation — image picking via file dialog, greeting text editing, donation window
-- [ ] 05-08: Packaging and CI — release binary, GitHub Actions workflow, README update
-
-## Progress
-
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 1. Domain skeleton | 0/1 | Not started | - |
-| 2. Domain logic | 0/2 | Not started | - |
-| 3. plushie view layer | 0/2 | Not started | - |
-| 4. macOS tray | 0/1 | Not started | - |
-| 5. Polish & packaging | 0/2 | Not started | - |
+- 纯逻辑先用 headless 测试写绿，再接 AppKit 层（DLTDD）
+- 所有设置入口仅在托盘菜单增加子菜单，不新建设置窗口
+- 保持零第三方依赖（纯 Foundation + AppKit + /usr/bin/unzip）
+- 每个 PLAN 完成后 `test.sh` + `build.sh` 双验证
